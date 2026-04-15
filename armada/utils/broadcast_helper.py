@@ -1,0 +1,113 @@
+from typing import Any, Iterable
+
+from armada.__init__ import FloodWait, asyncio, logger
+from armada.database.users import *
+from armada.database.active_users import *
+
+
+def _extract_user_id(user: Any) -> int | None:
+	if isinstance(user, int):
+		return user
+	if isinstance(user, dict):
+		user_id = user.get("user_id")
+		if user_id is None:
+			return None
+		try:
+			return int(user_id)
+		except (TypeError, ValueError):
+			return None
+	return None
+
+
+async def send_broadcast(client, users: Iterable[Any], message, state=None) -> dict:
+	success = 0
+	failed = 0
+	if isinstance(state, dict):
+		state["success"] = 0
+		state["failed"] = 0
+
+	for user in users:
+		if state:
+			if isinstance(state, dict) and state.get("stop"):
+				break
+			if hasattr(state, "is_set") and state.is_set():
+				break
+
+		user_id = _extract_user_id(user)
+		if user_id is None:
+			failed += 1
+			if isinstance(state, dict):
+				state["failed"] = failed
+			continue
+
+		try:
+			await client.send_message(user_id, message)
+			success += 1
+			if isinstance(state, dict):
+				state["success"] = success
+		except FloodWait as e:
+			wait_for = int(getattr(e, "value", 1) or 1)
+			await asyncio.sleep(wait_for)
+			try:
+				await client.send_message(user_id, message)
+				success += 1
+				if isinstance(state, dict):
+					state["success"] = success
+			except Exception as retry_error:
+				logger.warning("Broadcast retry failed for %s: %s", user_id, retry_error)
+				failed += 1
+				if isinstance(state, dict):
+					state["failed"] = failed
+		except Exception as send_error:
+			logger.warning("Broadcast failed for %s: %s", user_id, send_error)
+			failed += 1
+			if isinstance(state, dict):
+				state["failed"] = failed
+
+	return {"success": success, "failed": failed}
+
+
+async def send_active_broadcast(client, message, state=None) -> dict:
+	user_docs = await active_users_collection.find(
+		{},
+		{"_id": 0, "user_id": 1},
+	).to_list(length=None)
+	return await send_broadcast(client, user_docs, message, state=state)
+
+
+async def send_all_broadcast(client, message, state=None) -> dict:
+	user_docs = await users_collection.find(
+		{},
+		{"_id": 0, "user_id": 1},
+	).to_list(length=None)
+	return await send_broadcast(client, user_docs, message, state=state)
+
+
+async def stop_broadcast(state: Any) -> bool:
+	if state is None:
+		return False
+
+	if isinstance(state, asyncio.Event):
+		state.set()
+		return True
+
+	if hasattr(state, "set") and callable(getattr(state, "set")):
+		state.set()
+		return True
+
+	if isinstance(state, dict):
+		lock = state.get("lock")
+		if isinstance(lock, asyncio.Lock):
+			async with lock:
+				state["stop"] = True
+				return True
+
+		state["stop"] = True
+		return True
+
+	if hasattr(state, "stop"):
+		setattr(state, "stop", True)
+		return True
+
+	return False
+

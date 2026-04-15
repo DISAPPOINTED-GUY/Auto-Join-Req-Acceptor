@@ -1,0 +1,24 @@
+from armada.__init__ import InlineKeyboardButton, InlineKeyboardMarkup, bot, filters
+from armada.database.users import add_user
+from armada.resources.others import *
+from armada.utils.callbacks import *
+
+
+
+
+@bot.on_message(filters.command("start"))
+async def start_command(client, message):
+	user = getattr(message, "from_user", None)
+	if not user:
+		return
+
+	await add_user(int(user.id))
+
+	markup_keyboard=InlineKeyboardMarkup(
+        [   
+			[InlineKeyboardButton("Add me to your Channel", url="https://t.me/TvCoinBot?startchannel=Cyberlegends_Network&admin=invite_users+manage_chat")],
+            [InlineKeyboardButton("Add me to your Group", url="https://t.me/TvCoinBot?startgroup=Cyberlegends_Network&admin=invite_users+manage_chat")],
+        ]
+            )
+	
+	await message.reply(START_TEXT, reply_markup=markup_keyboard)

@@ -1,0 +1,151 @@
+from datetime import timedelta
+
+
+def _as_int(value, default: int = 0) -> int:
+	try:
+		return int(value)
+	except (TypeError, ValueError):
+		return default
+
+
+def _format_duration(seconds: int) -> str:
+	safe_seconds = max(0, _as_int(seconds, 0))
+	return str(timedelta(seconds=safe_seconds))
+
+
+def _format_float(value: float) -> str:
+	formatted = f"{value:.2f}"
+	return formatted.rstrip("0").rstrip(".")
+
+
+def format_user_stats(data) -> str:
+	data = data or {}
+	total_channels = _as_int(data.get("total_channels", 0))
+	total_accepted = _as_int(data.get("total_accepted", 0))
+	channels = data.get("channels") or []
+	sorted_channels = sorted(
+		channels,
+		key=lambda item: _as_int((item or {}).get("accepted_count", 0)),
+		reverse=True,
+	)
+
+	lines = [
+		"📡 YOUR CHANNEL SYSTEM",
+		"",
+		f"Total Channels: {total_channels}",
+		f"Total Accepted: {total_accepted:,}",
+		"",
+		"━━━━━━━━━━━━━━━",
+	]
+
+	if sorted_channels:
+		top_channel = sorted_channels[0]
+		top_name = (top_channel or {}).get("channel_name") or "Unknown Channel"
+		top_accepted = _as_int((top_channel or {}).get("accepted_count", 0))
+		lines.extend(
+			[
+				"",
+				"🔥 Top Channel:",
+				top_name,
+				f"→ {top_accepted:,} users",
+				"",
+				"━━━━━━━━━━━━━━━",
+			]
+		)
+
+		for channel in sorted_channels:
+			channel = channel or {}
+			channel_name = channel.get("channel_name") or "Unknown Channel"
+			channel_link = channel.get("channel_link") or "N/A"
+			accepted_count = _as_int(channel.get("accepted_count", 0))
+			accepted_today = _as_int(channel.get("accepted_today", 0))
+
+			lines.extend(
+				[
+					"",
+					f"• Channel: {channel_name}",
+					f"🔗 {channel_link}",
+					f"👥 Accepted: {accepted_count:,}",
+					f"📅 Today: {accepted_today:,}",
+					"",
+					"━━━━━━━━━━━━━━━",
+				]
+			)
+	else:
+		lines.extend(
+			[
+				"",
+				"No channels linked yet.",
+				"",
+				"━━━━━━━━━━━━━━━",
+			]
+		)
+
+	lines.extend(["", "⚙️ Status: ACTIVE"])
+
+	return "\n".join(lines)
+
+
+def format_global_stats(data) -> str:
+	data = data or {}
+	total_users = _as_int(data.get("total_users", 0))
+	active_users = _as_int(data.get("active_users", 0))
+	total_accepted = _as_int(data.get("total_accepted", 0))
+	uptime = _format_duration(_as_int(data.get("uptime", 0)))
+
+	avg_per_user = 0.0
+	active_ratio = 0.0
+	if total_users > 0:
+		avg_per_user = total_accepted / total_users
+		active_ratio = (active_users / total_users) * 100
+
+	return "\n".join(
+		[
+			"📊 GLOBAL SYSTEM",
+			"",
+			f"👥 Total Users: {total_users:,}",
+			f"⚡ Active Users: {active_users:,}",
+			f"✅ Total Accepted: {total_accepted:,}",
+			"",
+			f"⏳ Uptime: {uptime}",
+			"",
+			"━━━━━━━━━━━━━━━",
+			"",
+			"📈 SYSTEM INSIGHT",
+			f"- Avg Accepted / User: {_format_float(avg_per_user)}",
+			f"- Active Ratio: {_format_float(active_ratio)}%",
+			"",
+			"━━━━━━━━━━━━━━━",
+			"",
+			"🧠 Status: STABLE",
+		]
+	)
+
+
+def format_channel_log(data) -> str:
+	data = data or {}
+	channel_id = data.get("channel_id", "Unknown")
+	link = data.get("channel_link") or data.get("link") or "N/A"
+	accepted_count = _as_int(data.get("accepted_count", 0))
+	accepted_today = _as_int(data.get("accepted_today", 0))
+	member_count = _as_int(data.get("member_count", 0))
+	category = data.get("category", "mini")
+	status = data.get("status", "active")
+	last_accept_time = data.get("last_accept_time", "N/A")
+	milestone = _as_int(data.get("last_logged_milestone", 0))
+
+	return "\n".join(
+		[
+			"**Channel Milestone Log**",
+			"",
+			f"- **Channel ID:** `{channel_id}`",
+			f"- **Link:** {link}",
+			f"- **Category:** {category}",
+			f"- **Members:** {member_count}",
+			f"- **Status:** {status}",
+			f"- **Accepted Total:** {accepted_count}",
+			f"- **Accepted Today:** {accepted_today}",
+			f"- **Last Milestone:** {milestone}",
+			f"- **Last Accept Time:** `{last_accept_time}`",
+		]
+	)
