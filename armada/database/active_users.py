@@ -1,4 +1,6 @@
-from armada.__init__ import active_users_collection, datetime, timezone
+from armada.__init__ import active_users_collection
+from datetime import datetime,timezone
+
 
 
 _index_ready = False
