@@ -1,5 +1,4 @@
-from armada.__init__ import users_collection
-from datetime import datetime, timezone
+from armada.__init__ import users_collection,now
 
 _index_ready = False
 
@@ -15,7 +14,6 @@ async def _ensure_users_index() -> None:
 
 async def add_user(user_id: int) -> None:
   await _ensure_users_index()
-  now = datetime.now(timezone.utc)
   await users_collection.update_one(
     {"user_id": int(user_id)},
     {
