@@ -1,5 +1,5 @@
-from armada.__init__ import users_collection,datetime, timezone
-
+from armada.__init__ import users_collection
+from datetime import datetime, timezone
 
 _index_ready = False
 
