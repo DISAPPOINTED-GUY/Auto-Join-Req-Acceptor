@@ -101,23 +101,23 @@ def format_global_stats(data) -> str:
 
 	return "\n".join(
 		[
-			"📊 GLOBAL SYSTEM",
+			"**📊 GLOBAL SYSTEM**",
 			"",
-			f"👥 Total Users: {total_users:,}",
-			f"⚡ Active Users: {active_users:,}",
-			f"✅ Total Accepted: {total_accepted:,}",
+			f"**👥 Total Users: {total_users:,}**",
+			f"**⚡ Active Users: {active_users:,}**",
+			f"**✅ Total Accepted: {total_accepted:,}**",
 			"",
-			f"⏳ Uptime: {uptime}",
-			"",
-			"━━━━━━━━━━━━━━━",
-			"",
-			"📈 SYSTEM INSIGHT",
-			f"- Avg Accepted / User: {_format_float(avg_per_user)}",
-			f"- Active Ratio: {_format_float(active_ratio)}%",
+			f"**⏳ Uptime: {uptime}"**,
 			"",
 			"━━━━━━━━━━━━━━━",
 			"",
-			"🧠 Status: STABLE",
+			"**📈 SYSTEM INSIGHT**",
+			f"**- Avg Accepted / User: {_format_float(avg_per_user)}**",
+			f"**- Active Ratio: {_format_float(active_ratio)}%**",
+			"",
+			"━━━━━━━━━━━━━━━",
+			"",
+			"**🧠 Status: WE COOKIN🗣️**",
 		]
 	)
 
