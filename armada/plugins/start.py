@@ -16,8 +16,8 @@ async def start_command(client, message):
 
 	markup_keyboard=InlineKeyboardMarkup(
         [   
-			[InlineKeyboardButton("Add me to your Channel", url="https://t.me/TvCoinBot?startchannel=Cyberlegends_Network&admin=invite_users+manage_chat")],
-            [InlineKeyboardButton("Add me to your Group", url="https://t.me/TvCoinBot?startgroup=Cyberlegends_Network&admin=invite_users+manage_chat")],
+			[InlineKeyboardButton("Add me to your Channel", url="https://t.me/Auto_Accept_Join_Requestsss_Bot?startchannel=Cyberlegends_Network&admin=invite_users+manage_chat")],
+            [InlineKeyboardButton("Add me to your Group", url="https://t.me/Auto_Accept_Join_Requestsss_Bot?startgroup=Cyberlegends_Network&admin=invite_users+manage_chat")],
         ]
             )
 	
