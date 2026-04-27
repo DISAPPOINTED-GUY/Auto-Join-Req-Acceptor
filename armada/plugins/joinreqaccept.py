@@ -1,33 +1,50 @@
 import asyncio
-import time
 
-from armada.__init__ import bot, logger
+from armada.__init__ import InlineKeyboardButton, InlineKeyboardMarkup, bot, logger
 from armada.database.active_users import add_channel, get_user_channels, increment_accept
+from armada.database.dm_dedupe import should_send_dm
 from armada.database.system import increment_total_accepted
 from armada.utils.auth import verify_active_user
 from armada.utils.channel_logger import check_and_log_milestone
 from pyrogram.errors import PeerIdInvalid
 
 
-_DM_RECENT = {}
-_DM_RECENT_LOCK = asyncio.Lock()
-_DM_RECENT_TTL = 300
+_BOT_USERNAME = None
+_BOT_USERNAME_LOCK = asyncio.Lock()
 
 
-async def _should_send_dm(user_id: int, channel_id: int) -> bool:
-	key = (int(user_id), int(channel_id))
-	now = time.monotonic()
+async def _get_bot_username(client) -> str | None:
+	global _BOT_USERNAME
+	if _BOT_USERNAME:
+		return _BOT_USERNAME
 
-	async with _DM_RECENT_LOCK:
-		stale_keys = [dm_key for dm_key, ts in _DM_RECENT.items() if now - ts > _DM_RECENT_TTL]
-		for stale_key in stale_keys:
-			_DM_RECENT.pop(stale_key, None)
+	async with _BOT_USERNAME_LOCK:
+		if _BOT_USERNAME:
+			return _BOT_USERNAME
+		try:
+			me = await client.get_me()
+			username = getattr(me, "username", None)
+			if username:
+				_BOT_USERNAME = str(username)
+		except Exception:
+			return None
 
-		if key in _DM_RECENT:
-			return False
+	return _BOT_USERNAME
 
-		_DM_RECENT[key] = now
-		return True
+
+async def _build_dm_keyboard(client):
+	bot_username = await _get_bot_username(client)
+	if not bot_username:
+		return None
+
+	bot_cstart_url = f"https://t.me/{bot_username}?startchannel=Cyberlegends_Network&admin=invite_users+manage_chat"
+	bot_gstart_url = f"https://t.me/{bot_username}?startchannel=Cyberlegends_Network&admin=invite_users+manage_chat"
+	return InlineKeyboardMarkup(
+		[
+			[InlineKeyboardButton("➕ Add Me To Channel", url=bot_cstart_url)],
+			[InlineKeyboardButton("➕ Add Me To Group", url=bot_gstart_url)],
+		]
+	)
 
 
 async def _resolve_owner_id(request):
@@ -45,6 +62,20 @@ async def _resolve_owner_id(request):
 	return None
 
 
+def _extract_channel_metadata(chat, request):
+	channel_title = (
+		getattr(chat, "title", None)
+		or getattr(chat, "username", None)
+		or "this channel/group"
+	)
+
+	chat_username = getattr(chat, "username", None)
+	if chat_username:
+		return channel_title, f"https://t.me/{chat_username}"
+
+	return channel_title, None
+
+
 @bot.on_chat_join_request()
 async def join_request_handler(client, request):
 	try:
@@ -54,10 +85,21 @@ async def join_request_handler(client, request):
 			return
 
 		user_id = int(from_user.id)
+		chat = getattr(request, "chat", None)
+		channel_name, channel_link = _extract_channel_metadata(chat, request)
 
-		if await _should_send_dm(user_id, channel_id):
+		if await should_send_dm(user_id, channel_id, window_seconds=45):
 			try:
-				await client.send_message(user_id, "⚙️ Join request received. Processing your request now.")
+				keyboard = await _build_dm_keyboard(client)
+				text_lines = [
+					"👋 Hi, I am Auto Join Request Acceptor Bot",
+					f"✅ You were accepted into {channel_name}",
+				]
+				if channel_link:
+					text_lines.append(f"🔗 {channel_link}")
+				text_lines.append("⚡ Use /start to explore features.")
+				text = "\n\n".join(text_lines)
+				await client.send_message(user_id, text, reply_markup=keyboard)
 			except PeerIdInvalid:
 				logger.warning("Failed to DM join requester %s for channel %s: PeerIdInvalid", user_id, channel_id)
 			except Exception:

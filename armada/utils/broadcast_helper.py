@@ -22,9 +22,16 @@ def _extract_user_id(user: Any) -> int | None:
 async def send_broadcast(client, users: Iterable[Any], message, state=None) -> dict:
 	success = 0
 	failed = 0
+	progress_callback = None
+	stop_checker = None
+	if isinstance(state, dict):
+		progress_callback = state.get("progress_callback")
+		stop_checker = state.get("stop_checker")
 	if isinstance(state, dict):
 		state["success"] = 0
 		state["failed"] = 0
+		if callable(progress_callback):
+			await progress_callback(success, failed)
 
 	for user in users:
 		if state:
@@ -32,12 +39,17 @@ async def send_broadcast(client, users: Iterable[Any], message, state=None) -> d
 				break
 			if hasattr(state, "is_set") and state.is_set():
 				break
+		if callable(stop_checker):
+			if await stop_checker():
+				break
 
 		user_id = _extract_user_id(user)
 		if user_id is None:
 			failed += 1
 			if isinstance(state, dict):
 				state["failed"] = failed
+			if callable(progress_callback):
+				await progress_callback(success, failed)
 			continue
 
 		try:
@@ -45,6 +57,8 @@ async def send_broadcast(client, users: Iterable[Any], message, state=None) -> d
 			success += 1
 			if isinstance(state, dict):
 				state["success"] = success
+			if callable(progress_callback):
+				await progress_callback(success, failed)
 		except FloodWait as e:
 			wait_for = int(getattr(e, "value", 1) or 1)
 			await asyncio.sleep(wait_for)
@@ -53,16 +67,22 @@ async def send_broadcast(client, users: Iterable[Any], message, state=None) -> d
 				success += 1
 				if isinstance(state, dict):
 					state["success"] = success
+				if callable(progress_callback):
+					await progress_callback(success, failed)
 			except Exception as retry_error:
 				logger.warning("Broadcast retry failed for %s: %s", user_id, retry_error)
 				failed += 1
 				if isinstance(state, dict):
 					state["failed"] = failed
+				if callable(progress_callback):
+					await progress_callback(success, failed)
 		except Exception as send_error:
 			logger.warning("Broadcast failed for %s: %s", user_id, send_error)
 			failed += 1
 			if isinstance(state, dict):
 				state["failed"] = failed
+			if callable(progress_callback):
+				await progress_callback(success, failed)
 
 	return {"success": success, "failed": failed}
 

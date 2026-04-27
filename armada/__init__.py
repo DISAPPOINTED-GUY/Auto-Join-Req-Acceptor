@@ -66,6 +66,9 @@ try:
         active_users_collection = async_db['active_users']
         channels_collection = async_db['channels']
         system_collection = async_db['system']
+        pending_channels_collection = async_db['pending_channels']
+        broadcast_state_collection = async_db['broadcast_state']
+        dm_dedupe_collection = async_db['dm_dedupe']
         logger.info("Connected to MongoDB successfully.")
     except Exception as e:
         logger.error(f"Failed to connect to MongoDB: {e}", exc_info=True)

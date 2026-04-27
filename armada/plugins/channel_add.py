@@ -1,10 +1,12 @@
 from armada.__init__ import InlineKeyboardButton, InlineKeyboardMarkup, bot, filters, logger
 from armada.database.active_users import add_channel, is_active_user
+from armada.database.pending_channels import (
+	delete_pending_channel,
+	get_pending_channel,
+	upsert_pending_channel,
+)
 from armada.utils.channel_logger import log_channel_initial
 from armada.utils.force_sub import check_force_sub, get_invite_links
-
-
-PENDING_CHANNEL_ACTIVATION = {}
 
 
 def _channel_link_from_chat(chat) -> str:
@@ -61,10 +63,7 @@ async def channel_add_handler(client, update):
 			await log_channel_initial(client, channel_id, owner_id, channel_link, chat_type=chat_type)
 			return
 
-		PENDING_CHANNEL_ACTIVATION[(owner_id, channel_id)] = {
-			"link": channel_link,
-			"chat_type": chat_type,
-		}
+		await upsert_pending_channel(owner_id, channel_id, channel_link=channel_link, chat_type=chat_type)
 		markup = await _activation_markup(client, channel_id)
 		await client.send_message(
 			owner_id,
@@ -84,9 +83,9 @@ async def verify_activation_callback(client, callback_query):
 	parts = str(callback_query.data).split(":")
 	channel_id = int(parts[-1])
 	user_id = int(user.id)
-	pending_key = (user_id, channel_id)
+	pending_info = await get_pending_channel(user_id, channel_id)
 
-	if pending_key not in PENDING_CHANNEL_ACTIVATION:
+	if not pending_info:
 		await callback_query.answer("No pending activation for this channel.", show_alert=True)
 		return
 
@@ -95,10 +94,12 @@ async def verify_activation_callback(client, callback_query):
 		await callback_query.answer("Join required channels first, then verify again.", show_alert=True)
 		return
 
-	pending_info = PENDING_CHANNEL_ACTIVATION.pop(pending_key)
-	channel_link = pending_info.get("link")
+	channel_link = pending_info.get("channel_link") or pending_info.get("link")
 	chat_type = pending_info.get("chat_type")
+	if not channel_link:
+		channel_link = str(channel_id)
 	await add_channel(user_id, channel_id, channel_link)
 	await log_channel_initial(client, channel_id, user_id, channel_link, chat_type=chat_type)
+	await delete_pending_channel(user_id, channel_id)
 	await callback_query.message.reply("✅ System Activated")
 	await callback_query.answer("Verified")

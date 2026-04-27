@@ -1,19 +1,20 @@
 from armada.__init__ import asyncio, bot, filters
+from armada.database.broadcast_state import (
+	finish_broadcast,
+	get_broadcast_state,
+	set_broadcast_stop,
+	start_broadcast,
+	update_broadcast_progress,
+)
 from armada.utils.auth import is_emperor
 from armada.utils.broadcast_helper import (
 	send_active_broadcast,
 	send_all_broadcast,
-	stop_broadcast,
 )
 
 
-BROADCAST_STATE = {
-	"running": False,
-	"stop": False,
-	"success": 0,
-	"failed": 0,
-	"lock": asyncio.Lock(),
-}
+BROADCAST_LOCK = asyncio.Lock()
+LOCAL_BROADCAST_RUNNING = False
 
 
 async def _is_emperor_user(message) -> bool:
@@ -25,6 +26,7 @@ async def _is_emperor_user(message) -> bool:
 
 @bot.on_message(filters.command("broadcast"))
 async def broadcast_command(client, message):
+	global LOCAL_BROADCAST_RUNNING
 	if not await _is_emperor_user(message):
 		await message.reply("🚫 Emperor access required.")
 		return
@@ -34,27 +36,41 @@ async def broadcast_command(client, message):
 		await message.reply("Reply to a message with /broadcast.")
 		return
 
-	async with BROADCAST_STATE["lock"]:
-		if BROADCAST_STATE["running"]:
+	async with BROADCAST_LOCK:
+		state = await get_broadcast_state()
+		if state.get("running"):
 			await message.reply("⚠️ A broadcast is already running.")
 			return
-		BROADCAST_STATE["running"] = True
-		BROADCAST_STATE["stop"] = False
-		BROADCAST_STATE["success"] = 0
-		BROADCAST_STATE["failed"] = 0
+		await start_broadcast()
+		LOCAL_BROADCAST_RUNNING = True
+
+	async def progress_callback(sent: int, failed: int):
+		await update_broadcast_progress(sent, failed)
+
+	async def stop_checker() -> bool:
+		state = await get_broadcast_state()
+		return bool(state.get("stop", False))
 
 	try:
-		result = await send_all_broadcast(client, reply.text or reply.caption or "", state=BROADCAST_STATE)
+		result = await send_all_broadcast(
+			client,
+			reply.text or reply.caption or "",
+			state={
+				"progress_callback": progress_callback,
+				"stop_checker": stop_checker,
+			},
+		)
 		await message.reply(
 			f"📣 Broadcast completed.\n\n✅ Success: {result.get('success', 0)}\n❌ Failed: {result.get('failed', 0)}"
 		)
 	finally:
-		async with BROADCAST_STATE["lock"]:
-			BROADCAST_STATE["running"] = False
+		await finish_broadcast(int(result.get("success", 0)) if "result" in locals() else 0, int(result.get("failed", 0)) if "result" in locals() else 0)
+		LOCAL_BROADCAST_RUNNING = False
 
 
 @bot.on_message(filters.command("active_broadcast"))
 async def active_broadcast_command(client, message):
+	global LOCAL_BROADCAST_RUNNING
 	if not await _is_emperor_user(message):
 		await message.reply("🚫 Emperor access required.")
 		return
@@ -64,40 +80,56 @@ async def active_broadcast_command(client, message):
 		await message.reply("Reply to a message with /active_broadcast.")
 		return
 
-	async with BROADCAST_STATE["lock"]:
-		if BROADCAST_STATE["running"]:
+	async with BROADCAST_LOCK:
+		state = await get_broadcast_state()
+		if state.get("running"):
 			await message.reply("⚠️ A broadcast is already running.")
 			return
-		BROADCAST_STATE["running"] = True
-		BROADCAST_STATE["stop"] = False
-		BROADCAST_STATE["success"] = 0
-		BROADCAST_STATE["failed"] = 0
+		await start_broadcast()
+		LOCAL_BROADCAST_RUNNING = True
+
+	async def progress_callback(sent: int, failed: int):
+		await update_broadcast_progress(sent, failed)
+
+	async def stop_checker() -> bool:
+		state = await get_broadcast_state()
+		return bool(state.get("stop", False))
 
 	try:
-		result = await send_active_broadcast(client, reply.text or reply.caption or "", state=BROADCAST_STATE)
+		result = await send_active_broadcast(
+			client,
+			reply.text or reply.caption or "",
+			state={
+				"progress_callback": progress_callback,
+				"stop_checker": stop_checker,
+			},
+		)
 		await message.reply(
 			f"📡 Active broadcast completed.\n\n✅ Success: {result.get('success', 0)}\n❌ Failed: {result.get('failed', 0)}"
 		)
 	finally:
-		async with BROADCAST_STATE["lock"]:
-			BROADCAST_STATE["running"] = False
+		await finish_broadcast(int(result.get("success", 0)) if "result" in locals() else 0, int(result.get("failed", 0)) if "result" in locals() else 0)
+		LOCAL_BROADCAST_RUNNING = False
 
 
 @bot.on_message(filters.command("stop"))
 async def stop_broadcast_command(client, message):
+	global LOCAL_BROADCAST_RUNNING
 	if not await _is_emperor_user(message):
 		await message.reply("🚫 Emperor access required.")
 		return
 
-	if not BROADCAST_STATE["running"]:
+	state = await get_broadcast_state()
+	if not state.get("running"):
 		await message.reply("No active broadcast is running.")
 		return
 
-	stopped = await stop_broadcast(BROADCAST_STATE)
-	if stopped:
-		async with BROADCAST_STATE["lock"]:
-			success = int(BROADCAST_STATE.get("success", 0))
-			failed = int(BROADCAST_STATE.get("failed", 0))
-		await message.reply(f"🛑 Broadcast stopped.\n\n✅ Success: {success}\n❌ Failed: {failed}")
-	else:
-		await message.reply("⚠️ Could not stop the broadcast.")
+	await set_broadcast_stop(True)
+	if not LOCAL_BROADCAST_RUNNING:
+		# If process restarted, mark stale run as stopped immediately.
+		await finish_broadcast(int(state.get("sent", 0)), int(state.get("failed", 0)))
+
+	latest = await get_broadcast_state()
+	await message.reply(
+		f"🛑 Broadcast stopped.\n\n✅ Success: {int(latest.get('sent', 0))}\n❌ Failed: {int(latest.get('failed', 0))}"
+	)
