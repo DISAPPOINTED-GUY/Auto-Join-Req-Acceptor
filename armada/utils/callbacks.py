@@ -3,6 +3,7 @@ from armada.utils.auth import is_emperor, verify_active_user
 from armada.utils.stats_helper import get_global_stats, get_user_stats
 from armada.utils.formatters import format_global_stats, format_user_stats
 from armada.resources.others import *
+from pyrogram.errors import MessageNotModified
 
 
 
@@ -29,6 +30,13 @@ def _help_others_keyboard() -> InlineKeyboardMarkup:
             [InlineKeyboardButton("🔙 Back", callback_data="help_back_main")],
         ]
     )
+
+
+async def _safe_edit_text(callback_query, text: str, reply_markup=None):
+    try:
+        await callback_query.message.edit_text(text, reply_markup=reply_markup)
+    except MessageNotModified:
+        pass
 
 
 
@@ -68,37 +76,37 @@ async def stats_personal_callback(client, callback_query):
 
 @bot.on_callback_query(filters.regex("^help_basic$"))
 async def help_basic_callback(client, callback_query):
-    await callback_query.message.edit_text(HELP_BASIC_TEXT, reply_markup=_help_back_keyboard())
+    await _safe_edit_text(callback_query, HELP_BASIC_TEXT, reply_markup=_help_back_keyboard())
     await callback_query.answer()
 
 
 @bot.on_callback_query(filters.regex("^help_advanced$"))
 async def help_advanced_callback(client, callback_query):
-    await callback_query.message.edit_text(HELP_ADVANCED_TEXT, reply_markup=_help_back_keyboard())
+    await _safe_edit_text(callback_query, HELP_ADVANCED_TEXT, reply_markup=_help_back_keyboard())
     await callback_query.answer()
 
 
 @bot.on_callback_query(filters.regex("^help_others$"))
 async def help_others_callback(client, callback_query):
-    await callback_query.message.edit_text(HELP_OTHERS_TEXT, reply_markup=_help_others_keyboard())
+    await _safe_edit_text(callback_query, HELP_OTHERS_TEXT, reply_markup=_help_others_keyboard())
     await callback_query.answer()
 
 
 @bot.on_callback_query(filters.regex("^help_back_main$"))
 async def help_back_main_callback(client, callback_query):
-    await callback_query.message.edit_text(HELP_MAIN_TEXT, reply_markup=_help_main_keyboard())
+    await _safe_edit_text(callback_query, HELP_MAIN_TEXT, reply_markup=_help_main_keyboard())
     await callback_query.answer()
 
 
 @bot.on_callback_query(filters.regex("^source_code$"))
 async def source_code_callback(client, callback_query):
     text = "💻 SOURCE CODE\n\nSource details are available from the project maintainers."
-    await callback_query.message.edit_text(text, reply_markup=_help_back_keyboard())
+    await _safe_edit_text(callback_query, text, reply_markup=_help_back_keyboard())
     await callback_query.answer()
 
 
 @bot.on_callback_query(filters.regex("^contributors$"))
 async def contributors_callback(client, callback_query):
     text = "👑 CONTRIBUTORS\n\nContributors list is maintained by the project team."
-    await callback_query.message.edit_text(text, reply_markup=_help_back_keyboard())
+    await _safe_edit_text(callback_query, text, reply_markup=_help_back_keyboard())
     await callback_query.answer()

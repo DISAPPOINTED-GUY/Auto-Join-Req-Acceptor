@@ -24,13 +24,13 @@ async def _activation_markup(client, channel_id: int) -> InlineKeyboardMarkup:
 	return InlineKeyboardMarkup(buttons)
 
 
-@bot.on_my_chat_member()
-async def channel_add_handler(client, chat_member_updated):
+@bot.on_chat_member_updated()
+async def channel_add_handler(client, update):
 	try:
-		chat = getattr(chat_member_updated, "chat", None)
-		from_user = getattr(chat_member_updated, "from_user", None)
-		old_status = str(getattr(getattr(chat_member_updated, "old_chat_member", None), "status", "")).lower()
-		new_status = str(getattr(getattr(chat_member_updated, "new_chat_member", None), "status", "")).lower()
+		chat = getattr(update, "chat", None)
+		from_user = getattr(update, "from_user", None)
+		old_status = str(getattr(getattr(update, "old_chat_member", None), "status", "")).lower()
+		new_status = str(getattr(getattr(update, "new_chat_member", None), "status", "")).lower()
 
 		if not chat or not from_user:
 			return

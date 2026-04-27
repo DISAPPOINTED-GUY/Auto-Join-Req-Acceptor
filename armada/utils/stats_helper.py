@@ -30,11 +30,14 @@ async def get_global_stats() -> dict:
 	uptime_start = system_stats.get("uptime_start")
 	uptime_seconds = 0
 	if uptime_start:
+		if getattr(uptime_start, "tzinfo", None) is None:
+			uptime_start = uptime_start.replace(tzinfo=timezone.utc)
 		uptime_seconds = int((datetime.now(timezone.utc) - uptime_start).total_seconds())
+		uptime_seconds = max(0, uptime_seconds)
 
 	return {
-		"total_users": await get_total_users(),
-		"active_users": await get_active_users_count(),
+		"total_users": int(await get_total_users()),
+		"active_users": int(await get_active_users_count()),
 		"total_accepted": int(system_stats.get("total_accepted", 0)),
-		"uptime": uptime_seconds,
+		"uptime": int(uptime_seconds),
 	}

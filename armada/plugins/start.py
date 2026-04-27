@@ -1,5 +1,4 @@
 from armada.__init__ import InlineKeyboardButton, InlineKeyboardMarkup, bot, filters
-from armada.database.users import add_user
 from armada.resources.others import *
 
 
@@ -10,6 +9,8 @@ async def start_command(client, message):
 	user = getattr(message, "from_user", None)
 	if not user:
 		return
+
+	from armada.database.users import add_user
 
 	await add_user(int(user.id))
 

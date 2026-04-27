@@ -1,6 +1,3 @@
-from armada.database.users import add_user
-
-
 def validate_channel_id(channel_id) -> bool:
 	try:
 		int(channel_id)
@@ -20,6 +17,8 @@ def validate_number_input(value) -> bool:
 async def ensure_user_exists(user_id) -> bool:
 	if not validate_number_input(user_id):
 		return False
+
+	from armada.database.users import add_user
 
 	await add_user(int(user_id))
 	return True

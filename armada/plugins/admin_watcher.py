@@ -10,10 +10,10 @@ def _channel_link(chat, fallback: str) -> str:
 	return fallback
 
 
-@bot.on_my_chat_member()
-async def admin_loss_watcher(client, chat_member_updated):
+@bot.on_chat_member_updated()
+async def admin_loss_watcher(client, update):
 	try:
-		chat = getattr(chat_member_updated, "chat", None)
+		chat = getattr(update, "chat", None)
 		if not chat:
 			return
 
@@ -21,7 +21,7 @@ async def admin_loss_watcher(client, chat_member_updated):
 		if chat_type not in {"channel", "supergroup"}:
 			return
 
-		new_member = getattr(chat_member_updated, "new_chat_member", None)
+		new_member = getattr(update, "new_chat_member", None)
 		new_status = str(getattr(new_member, "status", "")).lower()
 
 		if new_status in {"administrator", "creator", "owner"}:
