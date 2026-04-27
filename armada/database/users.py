@@ -1,5 +1,5 @@
-from armada.__init__ import users_collection,datetime
-from datetime import datetime,timezone
+from armada.__init__ import users_collection
+from datetime import datetime, timezone
 
 _index_ready = False
 
@@ -22,8 +22,10 @@ async def add_user(user_id: int) -> None:
       "$setOnInsert": {
         "user_id": int(user_id),
         "first_seen": now,
+      },
+      "$set": {
         "last_active": now,
-      }
+      },
     },
     upsert=True,
   )

@@ -1,6 +1,5 @@
-from armada.__init__ import active_users_collection, channels_collection
-from armada.database.users import get_total_users
-from armada.database.users import *
+from armada.__init__ import EMPERORS, active_users_collection, channels_collection, users_collection
+from armada.database.messaged_users import get_total_messaged_users
 from armada.database.active_users import *
 from armada.database.system import *
 from datetime import datetime,timezone
@@ -58,9 +57,23 @@ async def get_global_stats() -> dict:
 		uptime_seconds = int((datetime.now(timezone.utc) - uptime_start).total_seconds())
 		uptime_seconds = max(0, uptime_seconds)
 
+	total_users = await users_collection.count_documents({})
+	total_pending_messaged = await get_total_messaged_users()
+	total_active_users = await get_active_users_count()
+	total_emperors = len({int(user_id) for user_id in EMPERORS})
+	normal_users = total_users - total_active_users
+	conversion_rate = 0.0
+	if total_users + total_pending_messaged > 0:
+		conversion_rate = total_users / float(total_users + total_pending_messaged)
+
 	return {
-		"total_users": int(await get_total_users()),
-		"active_users": int(await get_active_users_count()),
+		"total_users": int(total_users),
+		"total_pending_messaged": int(total_pending_messaged),
+		"total_active_users": int(total_active_users),
+		"total_emperors": int(total_emperors),
+		"normal_users": int(normal_users),
+		"conversion_rate": float(conversion_rate),
+		"active_users": int(total_active_users),
 		"total_channels": int(channel_counts[0]),
 		"total_groups": int(channel_counts[1]),
 		"total_accepted": int(system_stats.get("total_accepted", 0)),

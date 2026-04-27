@@ -6,6 +6,7 @@ from armada.database.broadcast_state import (
 	start_broadcast,
 	update_broadcast_progress,
 )
+from armada.utils.access_gate import enforce_access
 from armada.utils.auth import is_emperor
 from armada.utils.broadcast_helper import (
 	send_active_broadcast,
@@ -27,6 +28,9 @@ async def _is_emperor_user(message) -> bool:
 @bot.on_message(filters.command("broadcast"))
 async def broadcast_command(client, message):
 	global LOCAL_BROADCAST_RUNNING
+	if not await enforce_access(client, message):
+		return
+
 	if not await _is_emperor_user(message):
 		await message.reply("🚫 Emperor access required.")
 		return
@@ -71,6 +75,9 @@ async def broadcast_command(client, message):
 @bot.on_message(filters.command("active_broadcast"))
 async def active_broadcast_command(client, message):
 	global LOCAL_BROADCAST_RUNNING
+	if not await enforce_access(client, message):
+		return
+
 	if not await _is_emperor_user(message):
 		await message.reply("🚫 Emperor access required.")
 		return
@@ -115,6 +122,9 @@ async def active_broadcast_command(client, message):
 @bot.on_message(filters.command("stop"))
 async def stop_broadcast_command(client, message):
 	global LOCAL_BROADCAST_RUNNING
+	if not await enforce_access(client, message):
+		return
+
 	if not await _is_emperor_user(message):
 		await message.reply("🚫 Emperor access required.")
 		return

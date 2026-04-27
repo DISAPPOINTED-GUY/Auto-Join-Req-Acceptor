@@ -3,6 +3,7 @@ import asyncio
 from armada.__init__ import InlineKeyboardButton, InlineKeyboardMarkup, bot, logger
 from armada.database.active_users import add_channel, get_user_channels, increment_accept
 from armada.database.dm_dedupe import should_send_dm
+from armada.database.messaged_users import add_messaged_user
 from armada.database.channels import increment_channel_accept_count
 from armada.database.system import increment_total_accepted
 from armada.utils.auth import is_active_user
@@ -101,6 +102,10 @@ async def join_request_handler(client, request):
 				text_lines.append("⚡ Use /start to explore features.")
 				text = "\n\n".join(text_lines)
 				await client.send_message(user_id, text, reply_markup=keyboard)
+				try:
+					await add_messaged_user(user_id)
+				except Exception:
+					logger.warning("Failed to record messaged user %s", user_id, exc_info=True)
 			except PeerIdInvalid:
 				logger.warning("Failed to DM join requester %s for channel %s: PeerIdInvalid", user_id, channel_id)
 			except Exception:

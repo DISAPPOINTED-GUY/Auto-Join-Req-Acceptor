@@ -5,6 +5,7 @@ from armada.database.pending_channels import (
 	get_pending_channel,
 	upsert_pending_channel,
 )
+from armada.utils.access_gate import enforce_access
 from armada.utils.auth import is_active_user
 from armada.utils.channel_logger import log_channel_initial
 from armada.utils.force_sub import check_force_sub, get_invite_links
@@ -94,6 +95,9 @@ async def channel_add_handler(client, update):
 
 @bot.on_callback_query(filters.regex(r"^activate:verify:-?\d+$"))
 async def verify_activation_callback(client, callback_query):
+	if not await enforce_access(client, callback_query):
+		return
+
 	user = getattr(callback_query, "from_user", None)
 	if not user:
 		return

@@ -89,28 +89,29 @@ def format_user_stats(data) -> str:
 def format_global_stats(data) -> str:
 	data = data or {}
 	total_users = _as_int(data.get("total_users", 0))
+	total_pending_messaged = _as_int(data.get("total_pending_messaged", 0))
 	active_users = _as_int(data.get("active_users", 0))
-	total_channels = _as_int(data.get("total_channels", 0))
-	total_groups = _as_int(data.get("total_groups", 0))
+	total_emperors = _as_int(data.get("total_emperors", 0))
+	normal_users = _as_int(data.get("normal_users", total_users - active_users))
 	total_accepted = _as_int(data.get("total_accepted", 0))
+	conversion_rate = float(data.get("conversion_rate", 0.0) or 0.0)
 	uptime = _format_duration(_as_int(data.get("uptime", 0)))
 
 	return "\n".join(
 		[
-			"**📊 BOT STATS**",
+			"⚡ Armada System Stats",
 			"",
-			f"**👥 Users: {total_users:,}**",
-			f"**⚡ Active Users: {active_users:,}**",
+			f"👤 Total Users: {total_users:,}",
+			f"📩 Pending Users: {total_pending_messaged:,}",
+			f"🔥 Active Users: {active_users:,}",
+			f"👑 Emperors: {total_emperors:,}",
 			"",
-			f"**📡 Channels: {total_channels:,}**",
-			f"**👥 Groups: {total_groups:,}**",
+			f"📊 Normal Users: {normal_users:,}",
+			f"📈 Conversion Rate: {_format_float(conversion_rate * 100)}%",
 			"",
-			f"**✅ Total Accepted: {total_accepted:,}**",
+			f"⚙️ Total Accepted: {total_accepted:,}",
 			"",
-			f"**⏱ Uptime: {uptime}**",
-			"",
-			"━━━━━━━━━━━━━━━",
-			"**🧠 Status: STABLE**",
+			f"⏱ Uptime: {uptime}",
 		]
 	)
 

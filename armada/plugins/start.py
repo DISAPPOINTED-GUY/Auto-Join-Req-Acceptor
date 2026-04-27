@@ -1,5 +1,6 @@
 from armada.__init__ import InlineKeyboardButton, InlineKeyboardMarkup, bot, filters
 from armada.utils.access_gate import enforce_access
+from armada.database.users import update_last_active
 from armada.resources.others import *
 
 
@@ -14,9 +15,7 @@ async def start_command(client, message):
 	if not user:
 		return
 
-	from armada.database.users import add_user
-
-	await add_user(int(user.id))
+	await update_last_active(int(user.id))
 
 	markup_keyboard=InlineKeyboardMarkup(
         [   

@@ -66,6 +66,9 @@ async def _ensure_active_user(client, callback_query) -> bool:
 
 @bot.on_callback_query(filters.regex("^verify_force_sub$"))
 async def verify_force_sub_callback(client, callback_query):
+    if not await enforce_access(client, callback_query):
+        return
+
     user = getattr(callback_query, "from_user", None)
     if not user:
         await callback_query.answer()
