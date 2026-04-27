@@ -26,6 +26,8 @@ async def join_request_handler(client, request):
 		channel_id = int(request.chat.id)
 		user_id = int(request.from_user.id)
 		owner_id = await _resolve_owner_id(request)
+		invite_link = getattr(request, "invite_link", None)
+		link = getattr(invite_link, "invite_link", None)
 
 		if owner_id is None:
 			return
@@ -39,6 +41,19 @@ async def join_request_handler(client, request):
 			(ch for ch in channels if int(ch.get("channel_id", 0)) == channel_id),
 			None,
 		)
+
+		# Ensure the channel is mapped before incrementing counters.
+		if channel_entry is None and link:
+			await add_channel(owner_id, channel_id, link)
+			channels = await get_user_channels(owner_id)
+			channel_entry = next(
+				(ch for ch in channels if int(ch.get("channel_id", 0)) == channel_id),
+				None,
+			)
+
+		if channel_entry is None:
+			return
+
 		if channel_entry and str(channel_entry.get("status", "active")).lower() == "paused":
 			return
 
@@ -46,10 +61,5 @@ async def join_request_handler(client, request):
 		await increment_accept(owner_id, channel_id)
 		await increment_total_accepted()
 		await check_and_log_milestone(client, owner_id, channel_id)
-
-		invite_link = getattr(request, "invite_link", None)
-		link = getattr(invite_link, "invite_link", None)
-		if link:
-			await add_channel(owner_id, channel_id, link)
 	except Exception:
 		return

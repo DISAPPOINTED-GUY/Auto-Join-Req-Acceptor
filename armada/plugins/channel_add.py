@@ -29,8 +29,8 @@ async def channel_add_handler(client, chat_member_updated):
 	try:
 		chat = getattr(chat_member_updated, "chat", None)
 		from_user = getattr(chat_member_updated, "from_user", None)
+		old_status = str(getattr(getattr(chat_member_updated, "old_chat_member", None), "status", "")).lower()
 		new_status = str(getattr(getattr(chat_member_updated, "new_chat_member", None), "status", "")).lower()
-		actor_status = str(getattr(getattr(chat_member_updated, "from_user", None), "status", "")).lower()
 
 		if not chat or not from_user:
 			return
@@ -38,7 +38,11 @@ async def channel_add_handler(client, chat_member_updated):
 		if str(getattr(chat, "type", "")).lower() not in {"channel", "supergroup"}:
 			return
 
-		if new_status not in {"administrator", "member"}:
+		if new_status not in {"administrator", "creator", "owner"}:
+			return
+
+		# Ignore no-op updates where bot was already admin.
+		if old_status in {"administrator", "creator", "owner"}:
 			return
 
 		owner_id = int(from_user.id)

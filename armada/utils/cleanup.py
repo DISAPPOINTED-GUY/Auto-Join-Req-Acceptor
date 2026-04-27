@@ -1,12 +1,10 @@
-from armada.__init__ import active_users_collection, logger
-from armada.database.active_users import get_user_channels, remove_channel
+from armada.__init__ import logger
+from armada.database.active_users import remove_channel, remove_user_if_no_channels
 
 
 async def cleanup_user_if_empty(user_id: int):
 	try:
-		channels = await get_user_channels(int(user_id))
-		if len(channels) == 0:
-			await active_users_collection.delete_one({"user_id": int(user_id)})
+		await remove_user_if_no_channels(int(user_id))
 	except Exception as exc:
 		logger.warning("cleanup_user_if_empty failed for %s: %s", user_id, exc)
 

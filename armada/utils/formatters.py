@@ -107,7 +107,7 @@ def format_global_stats(data) -> str:
 			f"**⚡ Active Users: {active_users:,}**",
 			f"**✅ Total Accepted: {total_accepted:,}**",
 			"",
-			f"**⏳ Uptime: {uptime}"**,
+			f"**⏳ Uptime: {uptime}**",
 			"",
 			"━━━━━━━━━━━━━━━",
 			"",
@@ -117,7 +117,7 @@ def format_global_stats(data) -> str:
 			"",
 			"━━━━━━━━━━━━━━━",
 			"",
-			"**🧠 Status: WE COOKIN🗣️**",
+			"**🧠 Status: STABLE**",
 		]
 	)
 

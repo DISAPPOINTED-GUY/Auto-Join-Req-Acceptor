@@ -44,9 +44,6 @@ async def _ensure_active_user(client, callback_query) -> bool:
 # Source Code Inline
 @bot.on_callback_query(filters.regex("^stats:global$"))
 async def stats_global_callback(client, callback_query):
-    if not await _ensure_active_user(client, callback_query):
-        return
-
     user = getattr(callback_query, "from_user", None)
     if not user or not await is_emperor(int(user.id)):
         await callback_query.answer("Unauthorized", show_alert=True)
@@ -59,9 +56,6 @@ async def stats_global_callback(client, callback_query):
 
 @bot.on_callback_query(filters.regex("^stats:personal$"))
 async def stats_personal_callback(client, callback_query):
-    if not await _ensure_active_user(client, callback_query):
-        return
-
     user = getattr(callback_query, "from_user", None)
     if not user or not await is_emperor(int(user.id)):
         await callback_query.answer("Unauthorized", show_alert=True)

@@ -6,7 +6,7 @@ from armada.database.channels import (
 	update_channel_milestone_snapshot,
 )
 from armada.utils.channel_utils import classify_channel, get_channel_member_count
-from armada.resources.others import *
+from armada.resources.others import MILESTONES
 
 
 
