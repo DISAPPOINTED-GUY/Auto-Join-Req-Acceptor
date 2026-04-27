@@ -13,32 +13,39 @@ from pyrogram.errors import MessageNotModified
 def _help_main_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         [
-            [InlineKeyboardButton("📘 Basic Usage", callback_data="help_basic")],
-            [InlineKeyboardButton("⚙️ Advanced Options", callback_data="help_advanced")],
-            [InlineKeyboardButton("🧩 Others", callback_data="help_others")],
+            [InlineKeyboardButton("📖 Basic Usage", callback_data="help:basic")],
+            [InlineKeyboardButton("⚙️ Advanced Usage", callback_data="help:advanced")],
+            [InlineKeyboardButton("📦 Others", callback_data="help:others")],
         ]
     )
 
 
-def _help_back_keyboard() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data="help_back_main")]])
+def _help_back_main_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data="help:main")]])
 
 
 def _help_others_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         [
-            [InlineKeyboardButton("💻 Source Code", callback_data="source_code")],
-            [InlineKeyboardButton("👑 Contributors", callback_data="contributors")],
-            [InlineKeyboardButton("🔙 Back", callback_data="help_back_main")],
+            [InlineKeyboardButton("👥 Contributors", callback_data="help:contributors")],
+            [InlineKeyboardButton("🌐 Source Code", callback_data="help:source")],
+            [InlineKeyboardButton("🔙 Back", callback_data="help:main")],
         ]
     )
 
 
-async def _safe_edit_text(callback_query, text: str, reply_markup=None):
+def _help_others_back_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data="help:others")]])
+
+
+async def _replace_help_message(callback_query, text: str, reply_markup=None):
     try:
-        await callback_query.message.edit_text(text, reply_markup=reply_markup)
-    except MessageNotModified:
+        await callback_query.message.delete()
+    except Exception:
         pass
+
+    try:
+        await callback_query.message.reply_text(text, reply_markup=reply_markup)
     except Exception:
         pass
 
@@ -145,57 +152,61 @@ async def stats_personal_callback(client, callback_query):
     await callback_query.answer()
 
 
-@bot.on_callback_query(filters.regex("^help_basic$"))
+@bot.on_callback_query(filters.regex("^help:basic$"))
 async def help_basic_callback(client, callback_query):
     if not await enforce_access(client, callback_query):
         return
 
-    await _safe_edit_text(callback_query, HELP_BASIC_TEXT, reply_markup=_help_back_keyboard())
+    await _replace_help_message(callback_query, HELP_BASIC_TEXT, reply_markup=_help_back_main_keyboard())
     await callback_query.answer()
 
 
-@bot.on_callback_query(filters.regex("^help_advanced$"))
+@bot.on_callback_query(filters.regex("^help:advanced$"))
 async def help_advanced_callback(client, callback_query):
     if not await enforce_access(client, callback_query):
         return
 
-    await _safe_edit_text(callback_query, HELP_ADVANCED_TEXT, reply_markup=_help_back_keyboard())
+    await _replace_help_message(callback_query, HELP_ADVANCED_TEXT, reply_markup=_help_back_main_keyboard())
     await callback_query.answer()
 
 
-@bot.on_callback_query(filters.regex("^help_others$"))
+@bot.on_callback_query(filters.regex("^help:others$"))
 async def help_others_callback(client, callback_query):
     if not await enforce_access(client, callback_query):
         return
 
-    await _safe_edit_text(callback_query, HELP_OTHERS_TEXT, reply_markup=_help_others_keyboard())
+    await _replace_help_message(callback_query, HELP_OTHERS_TEXT, reply_markup=_help_others_keyboard())
     await callback_query.answer()
 
 
-@bot.on_callback_query(filters.regex("^help_back_main$"))
+@bot.on_callback_query(filters.regex("^help:main$"))
 async def help_back_main_callback(client, callback_query):
     if not await enforce_access(client, callback_query):
         return
 
-    await _safe_edit_text(callback_query, HELP_MAIN_TEXT, reply_markup=_help_main_keyboard())
+    await _replace_help_message(callback_query, HELP_MAIN_TEXT, reply_markup=_help_main_keyboard())
     await callback_query.answer()
 
 
-@bot.on_callback_query(filters.regex("^source_code$"))
+@bot.on_callback_query(filters.regex("^help:source$"))
 async def source_code_callback(client, callback_query):
     if not await enforce_access(client, callback_query):
         return
 
-    text = "💻 SOURCE CODE\n\nSource details are available from the project maintainers."
-    await _safe_edit_text(callback_query, text, reply_markup=_help_back_keyboard())
+    await _replace_help_message(callback_query, HELP_SOURCE_TEXT, reply_markup=_help_others_back_keyboard())
     await callback_query.answer()
 
 
-@bot.on_callback_query(filters.regex("^contributors$"))
+@bot.on_callback_query(filters.regex("^help:contributors$"))
 async def contributors_callback(client, callback_query):
     if not await enforce_access(client, callback_query):
         return
 
-    text = "👑 CONTRIBUTORS\n\nContributors list is maintained by the project team."
-    await _safe_edit_text(callback_query, text, reply_markup=_help_back_keyboard())
+    keyboard = InlineKeyboardMarkup(
+        [
+            [InlineKeyboardButton("🌐 CyberLegends Network", url="https://t.me/Cyberlegends_Network")],
+            [InlineKeyboardButton("🔙 Back", callback_data="help:others")],
+        ]
+    )
+    await _replace_help_message(callback_query, HELP_CONTRIBUTORS_TEXT, reply_markup=keyboard)
     await callback_query.answer()

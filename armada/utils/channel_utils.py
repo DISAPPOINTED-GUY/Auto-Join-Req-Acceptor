@@ -1,4 +1,51 @@
 from armada.__init__ import logger
+from armada.database.channels import channels_collection
+
+
+def _parse_channel_ref(input_str) -> int | str:
+	if isinstance(input_str, int):
+		return int(input_str)
+
+	text = str(input_str or "").strip()
+	if not text:
+		raise ValueError("Invalid channel input")
+
+	text_no_space = text.strip()
+	if text_no_space.lstrip("-").isdigit():
+		try:
+			return int(text_no_space)
+		except (TypeError, ValueError):
+			raise ValueError("Invalid channel input")
+
+	if text_no_space.startswith("@"):
+		username = text_no_space[1:].strip()
+		if not username:
+			raise ValueError("Invalid channel input")
+		return username
+
+	lowered = text_no_space.lower()
+	if "t.me/" in lowered:
+		idx = lowered.find("t.me/")
+		after = text_no_space[idx + len("t.me/"):]
+		after = after.split("?", 1)[0].split("#", 1)[0].strip("/")
+		if not after:
+			raise ValueError("Invalid channel input")
+		if after.startswith("+"):
+			invite = after[1:].strip("/")
+			if not invite:
+				raise ValueError("Invalid channel input")
+			return f"+{invite}"
+		if after.startswith("joinchat/"):
+			invite = after[len("joinchat/"):].strip("/")
+			if not invite:
+				raise ValueError("Invalid channel input")
+			return f"+{invite}"
+		username = after.split("/", 1)[0].strip()
+		if not username:
+			raise ValueError("Invalid channel input")
+		return username
+
+	raise ValueError("Invalid channel input")
 
 
 def classify_channel(member_count) -> str:
@@ -39,3 +86,73 @@ async def get_channel_member_count(client, channel_id) -> int:
 	except Exception as exc:
 		logger.warning("Failed to fetch member count for %s: %s", channel_id, exc)
 		return 0
+
+
+async def can_control_channel(user_id: int, channel_id: int) -> bool:
+	try:
+		channel_id_int = int(channel_id)
+		user_id_int = int(user_id)
+	except (TypeError, ValueError):
+		return False
+
+	try:
+		channel_doc = await channels_collection.find_one(
+			{"channel_id": channel_id_int},
+			{"_id": 0, "owner_id": 1},
+		)
+		if not channel_doc:
+			return False
+
+		from armada.__init__ import EMPERORS
+		if user_id_int in EMPERORS:
+			return True
+
+		owner_id = channel_doc.get("owner_id")
+		if owner_id is None:
+			return False
+		return int(owner_id) == user_id_int
+	except Exception as exc:
+		logger.warning("Failed to check channel control for %s/%s: %s", user_id, channel_id, exc)
+		return False
+
+
+async def resolve_channel(client, input_str: str) -> int:
+	try:
+		ref = _parse_channel_ref(input_str)
+	except ValueError:
+		raise
+
+	try:
+		chat = await client.get_chat(ref)
+		chat_id = int(getattr(chat, "id", 0))
+		if not chat_id:
+			raise ValueError("Channel not found")
+		me = await client.get_me()
+		member = await client.get_chat_member(chat_id, int(me.id))
+		status = str(getattr(member, "status", "")).lower()
+		if status in {"left", "kicked"}:
+			raise ValueError("Bot not in channel")
+		return chat_id
+	except ValueError:
+		raise
+	except Exception as exc:
+		raise ValueError("Channel not found") from exc
+
+
+async def get_user_channels(user_id: int) -> list[int]:
+	try:
+		cursor = channels_collection.find({"owner_id": int(user_id)}, {"_id": 0, "channel_id": 1})
+		docs = await cursor.to_list(length=None)
+		channel_ids = []
+		for doc in docs or []:
+			value = doc.get("channel_id")
+			if value is None:
+				continue
+			try:
+				channel_ids.append(int(value))
+			except (TypeError, ValueError):
+				continue
+		return channel_ids
+	except Exception as exc:
+		logger.warning("Failed to load channels for %s: %s", user_id, exc)
+		return []

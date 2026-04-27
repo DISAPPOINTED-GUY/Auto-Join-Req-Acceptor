@@ -1,8 +1,11 @@
-from armada.__init__ import EMPERORS, active_users_collection, channels_collection, users_collection
+from datetime import datetime, timezone
+
+from armada.__init__ import EMPERORS
+from armada.database.active_users import active_users_collection, get_user_channels
+from armada.database.channels import channels_collection
 from armada.database.messaged_users import get_total_messaged_users
-from armada.database.active_users import *
-from armada.database.system import *
-from datetime import datetime,timezone
+from armada.database.system import get_stats
+from armada.database.users import users_collection
 
 
 async def get_user_stats(user_id: int) -> dict:

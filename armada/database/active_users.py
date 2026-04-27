@@ -107,6 +107,24 @@ async def get_total_active_users() -> int:
 	return await active_users_collection.count_documents({})
 
 
+async def get_channel_status(user_id: int, channel_id: int) -> str | None:
+	await _ensure_indexes()
+	try:
+		doc = await active_users_collection.find_one(
+			{"user_id": int(user_id), "channels.channel_id": int(channel_id)},
+			{"_id": 0, "channels.$": 1},
+		)
+		if not doc:
+			return None
+		channels = doc.get("channels") or []
+		if not channels:
+			return None
+		status = channels[0].get("status", "active")
+		return str(status).lower()
+	except Exception:
+		return None
+
+
 async def is_active_user(user_id: int) -> bool:
 	from armada.utils.auth import is_active_user as auth_is_active_user
 

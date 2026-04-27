@@ -2,6 +2,7 @@ from armada.__init__ import InlineKeyboardButton, InlineKeyboardMarkup, bot, fil
 from armada.utils.access_gate import enforce_access
 from armada.database.users import update_last_active
 from armada.resources.others import *
+from armada.utils.image_loader import get_random_image_path
 
 
 
@@ -19,9 +20,16 @@ async def start_command(client, message):
 
 	markup_keyboard=InlineKeyboardMarkup(
         [   
-			[InlineKeyboardButton("Add me to your Channel", url="https://t.me/Auto_Accept_Join_Requestsss_Bot?startchannel=Cyberlegends_Network&admin=invite_users+manage_chat")],
-            [InlineKeyboardButton("Add me to your Group", url="https://t.me/Auto_Accept_Join_Requestsss_Bot?startgroup=Cyberlegends_Network&admin=invite_users+manage_chat")],
+			[InlineKeyboardButton("➕ Add Me To Channel", url="https://t.me/Auto_Accept_Join_Requestsss_Bot?startchannel=Cyberlegends_Network&admin=invite_users+manage_chat")],
+            [InlineKeyboardButton("➕ Add Me To Group", url="https://t.me/Auto_Accept_Join_Requestsss_Bot?startgroup=Cyberlegends_Network&admin=invite_users+manage_chat")],
         ]
             )
 	
-	await message.reply(START_TEXT, reply_markup=markup_keyboard)
+	try:
+		await message.reply_photo(
+			photo=get_random_image_path(),
+			caption=START_TEXT,
+			reply_markup=markup_keyboard,
+		)
+	except Exception:
+		await message.reply(START_TEXT, reply_markup=markup_keyboard)

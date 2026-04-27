@@ -10,12 +10,12 @@ ACCESS_DENIED_TEXT = (
 
 GLOBAL_STATS_HEADER = "⚙️ ARMADA INTERFACE\n\n"
 PERSONAL_STATS_HEADER = "👑 CONTROL PANEL\n\n"
-START_TEXT = "Welcome to Tv Join Request Acceptor Bot \n  I will accept Join Requests for your group/channel automatically✅"
+START_TEXT = "**👋 Hi, I am Auto Join Request Acceptor Bot** \n  I will accept Join Requests for your group/channel automatically✅**"
 
 BOT_ADMIN_REQUIRED_TEXT = (
 	"Access blocked: bot needs admin rights in this channel to continue."
 )
-HELP_MAIN_TEXT = "🧠 ARMADA HELP PANEL\n\nChoose a section:"
+HELP_MAIN_TEXT = "📘 **Help Menu**\n\nChoose a section:"
 HELP_BASIC_TEXT = (
     "📘 BASIC USAGE\n\n"
     "To activate the system:\n\n"
@@ -27,15 +27,38 @@ HELP_BASIC_TEXT = (
     "⚠️ Check advanced options for more control"
 )
 HELP_ADVANCED_TEXT = (
-    "⚙️ ADVANCED OPTIONS\n\n"
-    "Commands:\n\n"
-    "/stats → View your groups stats\n"
-    "/pause [channel_id] → Stop auto accepting\n"
-    "/resume [channel_id] → Resume auto accepting\n\n"
-    "👑 Emperors:\n"
-    "/broadcast\n"
-    "/stop"
+    "⚙️ **Advanced Controls**\n\n"
+    "Take control of your channel automation system.\n\n"
+    
+    "📌 **Core Commands**\n\n"
+    "`/stats`\n"
+    "→ View your channel and system stats\n\n"
+    
+    "`/acceptall <channel>`\n"
+    "→ Instantly accept all pending join requests\n\n"
+    
+    "`/accept <channel> <num>`\n"
+    "→ Accept a limited number of requests\n\n"
+    
+    "`/pause <channel>`\n"
+    "→ Stop auto-accept for a specific channel\n\n"
+    
+    "`/resume <channel>`\n"
+    "→ Resume auto-accept system\n\n"
+    
+    "👑 **Emperor Controls**\n\n"
+    "`/broadcast`\n"
+    "→ Send message to all users\n\n"
+    
+    "`/stop`\n"
+    "→ Stop ongoing broadcast\n"
 )
-HELP_OTHERS_TEXT = "🧩 OTHERS\n\nAdditional information:"
+HELP_OTHERS_TEXT = "📦 **Other Information**\n\nChoose an option:"
+HELP_CONTRIBUTORS_TEXT = (
+    "👥 **Contributors**\n\n"
+    "Main Developer: Rishisuperyo\n"
+    "Network: CyberLegends"
+)
+HELP_SOURCE_TEXT = "🌐 **Source Code**\n\nNot available."
 
 MILESTONES = [500, 1000, 2000, 5000, 10000, 20000, 50000]

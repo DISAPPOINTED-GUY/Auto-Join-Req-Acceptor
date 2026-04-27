@@ -1,16 +1,14 @@
 from armada.__init__ import InlineKeyboardButton, InlineKeyboardMarkup, bot, filters
 from armada.utils.access_gate import enforce_access
-
-
-HELP_MAIN_TEXT = "🧠 ARMADA HELP PANEL\n\nChoose a section:"
+from armada.resources.others import HELP_MAIN_TEXT
 
 
 def _help_main_keyboard() -> InlineKeyboardMarkup:
 	return InlineKeyboardMarkup(
 		[
-			[InlineKeyboardButton("📘 Basic Usage", callback_data="help_basic")],
-			[InlineKeyboardButton("⚙️ Advanced Options", callback_data="help_advanced")],
-			[InlineKeyboardButton("🧩 Others", callback_data="help_others")],
+			[InlineKeyboardButton("📖 Basic Usage", callback_data="help:basic")],
+			[InlineKeyboardButton("⚙️ Advanced Usage", callback_data="help:advanced")],
+			[InlineKeyboardButton("📦 Others", callback_data="help:others")],
 		]
 	)
 

@@ -8,6 +8,7 @@ from armada.database.channels import increment_channel_accept_count
 from armada.database.system import increment_total_accepted
 from armada.utils.auth import is_active_user
 from armada.utils.channel_logger import check_and_log_milestone
+from armada.utils.image_loader import get_random_image_path
 from pyrogram.errors import PeerIdInvalid
 
 
@@ -40,7 +41,7 @@ async def _build_dm_keyboard(client):
 		return None
 
 	bot_cstart_url = f"https://t.me/{bot_username}?startchannel=Cyberlegends_Network&admin=invite_users+manage_chat"
-	bot_gstart_url = f"https://t.me/{bot_username}?startchannel=Cyberlegends_Network&admin=invite_users+manage_chat"
+	bot_gstart_url = f"https://t.me/{bot_username}?startgroup=Cyberlegends_Network&admin=invite_users+manage_chat"
 	return InlineKeyboardMarkup(
 		[
 			[InlineKeyboardButton("➕ Add Me To Channel", url=bot_cstart_url)],
@@ -94,14 +95,22 @@ async def join_request_handler(client, request):
 			try:
 				keyboard = await _build_dm_keyboard(client)
 				text_lines = [
-					"👋 Hi, I am Auto Join Request Acceptor Bot",
-					f"✅ You were accepted into {channel_name}",
+					"**👋 Hi, I am Auto Join Request Acceptor Bot**",
+					f"**✅ You were accepted into {channel_name}**",
 				]
 				if channel_link:
 					text_lines.append(f"🔗 {channel_link}")
-				text_lines.append("⚡ Use /start to explore features.")
+				text_lines.append("**⚡ Use /start to explore features.**")
 				text = "\n\n".join(text_lines)
-				await client.send_message(user_id, text, reply_markup=keyboard)
+				try:
+					await client.send_photo(
+						chat_id=user_id,
+						photo=get_random_image_path(),
+						caption=text,
+						reply_markup=keyboard,
+					)
+				except Exception:
+					await client.send_message(user_id, text, reply_markup=keyboard)
 				try:
 					await add_messaged_user(user_id)
 				except Exception:
@@ -131,16 +140,12 @@ async def join_request_handler(client, request):
 		# Ensure the channel is mapped before incrementing counters.
 		if channel_entry is None and link:
 			await add_channel(owner_id, channel_id, link)
-			channels = await get_user_channels(owner_id)
-			channel_entry = next(
-				(ch for ch in channels if int(ch.get("channel_id", 0)) == channel_id),
-				None,
-			)
+			channel_entry = {"status": "active"}
 
 		if channel_entry is None:
 			return
 
-		if channel_entry and str(channel_entry.get("status", "active")).lower() == "paused":
+		if str(channel_entry.get("status", "active")).lower() == "paused":
 			return
 
 		await client.approve_chat_join_request(channel_id, user_id)

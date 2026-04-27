@@ -1,8 +1,8 @@
 from typing import Any, Iterable
 
 from armada.__init__ import FloodWait, asyncio, logger
-from armada.database.users import *
-from armada.database.active_users import *
+from armada.database.active_users import active_users_collection
+from armada.database.users import users_collection
 
 
 def _extract_user_id(user: Any) -> int | None:

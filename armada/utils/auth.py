@@ -1,4 +1,5 @@
 from armada.__init__ import EMPERORS, active_users_collection
+from armada.database.channels import get_channel
 from armada.utils.force_sub import check_force_sub
 
 
@@ -38,3 +39,23 @@ async def verify_active_user(client, user_id: int) -> bool:
 		return False
 
 	return await check_force_sub(client, user_id)
+
+
+async def can_control_channel(user_id: int, channel_id: int) -> bool:
+	try:
+		channel_id_int = int(channel_id)
+		user_id_int = int(user_id)
+	except (TypeError, ValueError):
+		return False
+
+	channel_doc = await get_channel(channel_id_int)
+	if not channel_doc:
+		return False
+
+	if user_id_int in EMPERORS:
+		return True
+
+	owner_id = channel_doc.get("owner_id")
+	if owner_id is None:
+		return False
+	return int(owner_id) == user_id_int
