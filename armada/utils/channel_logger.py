@@ -1,6 +1,7 @@
 from armada.__init__ import LOG_GRP_ID, logger
 from armada.database.active_users import get_user_channels
 from armada.database.channels import (
+	claim_channel_milestone,
 	get_channel,
 	upsert_channel,
 	update_channel_milestone_snapshot,
@@ -10,20 +11,47 @@ from armada.resources.others import MILESTONES
 
 
 
-def _next_milestone(accepted_count: int, last_logged_milestone: int) -> int | None:
-	reached = [m for m in MILESTONES if accepted_count >= m and last_logged_milestone < m]
+def _next_milestone(accepted_count: int, milestones_hit: list[int] | None, last_logged_milestone: int) -> int | None:
+	hit_set = {int(m) for m in (milestones_hit or [])}
+	reached = [m for m in MILESTONES if accepted_count >= m and last_logged_milestone < m and m not in hit_set]
 	if not reached:
 		return None
 	return reached[-1]
 
 
-async def log_channel_initial(client, channel_id, owner_id, channel_link, chat_type=None):
+def _resolve_log_group_id() -> int | None:
+	try:
+		return int(LOG_GRP_ID)
+	except (TypeError, ValueError):
+		logger.warning("LOG_GRP_ID is invalid; milestone logging is disabled.")
+		return None
+
+
+async def _send_log_message(client, text: str) -> None:
+	log_group_id = _resolve_log_group_id()
+	if log_group_id is None:
+		return
+	try:
+		await client.send_message(log_group_id, text)
+	except Exception as exc:
+		logger.warning("Failed to send milestone log: %s", exc)
+
+
+async def log_channel_initial(
+	client,
+	channel_id,
+	owner_id,
+	channel_link,
+	channel_title=None,
+	channel_username=None,
+	chat_type=None,
+):
 	try:
 		member_count = await get_channel_member_count(client, int(channel_id))
 		category = classify_channel(member_count)
 
-		await client.send_message(
-			LOG_GRP_ID,
+		await _send_log_message(
+			client,
 			"📡 NEW CHANNEL DETECTED\n\n"
 			f"👤 Owner: {int(owner_id)}\n"
 			f"🔗 {channel_link}\n"
@@ -31,12 +59,20 @@ async def log_channel_initial(client, channel_id, owner_id, channel_link, chat_t
 			f"🏷 Category: {category}",
 		)
 
-		await upsert_channel(int(channel_id), int(owner_id), str(channel_link), int(member_count), chat_type=chat_type)
+		await upsert_channel(
+			int(channel_id),
+			int(owner_id),
+			str(channel_link),
+			int(member_count),
+			chat_type=chat_type,
+			channel_title=channel_title,
+			channel_username=channel_username,
+		)
 	except Exception as exc:
 		logger.warning("log_channel_initial failed for channel %s: %s", channel_id, exc)
 
 
-async def check_and_log_milestone(client, user_id, channel_id):
+async def check_and_log_milestone(client, user_id, channel_id, accepted_count: int | None = None):
 	try:
 		channel_doc = await get_channel(int(channel_id))
 		if not channel_doc:
@@ -47,25 +83,40 @@ async def check_and_log_milestone(client, user_id, channel_id):
 		if not channel_entry:
 			return
 
-		accepted_count = int(channel_entry.get("accepted_count", 0))
+		if accepted_count is None:
+			accepted_count = int(channel_doc.get("accepted_count", channel_entry.get("accepted_count", 0)))
+		else:
+			accepted_count = int(accepted_count)
+
+		milestones_hit = channel_doc.get("milestones_hit") or []
 		last_logged_milestone = int(channel_doc.get("last_logged_milestone", 0))
-		milestone = _next_milestone(accepted_count, last_logged_milestone)
+		milestone = _next_milestone(accepted_count, milestones_hit, last_logged_milestone)
 		if milestone is None:
+			return
+
+		claimed = await claim_channel_milestone(int(channel_id), int(milestone))
+		if not claimed:
 			return
 
 		member_count = await get_channel_member_count(client, int(channel_id))
 		category = classify_channel(member_count)
-		channel_link = channel_entry.get("channel_link") or channel_doc.get("link") or str(channel_id)
+		channel_title = (
+			channel_doc.get("channel_title")
+			or channel_entry.get("channel_name")
+			or channel_entry.get("channel_link")
+			or channel_doc.get("link")
+			or f"Channel {channel_id}"
+		)
+		accepted_today = int(channel_entry.get("accepted_today", 0))
 
-		await client.send_message(
-			LOG_GRP_ID,
-			"🚀 CHANNEL MILESTONE\n\n"
-			f"🔗 {channel_link}\n"
-			f"👤 Owner: {int(user_id)}\n\n"
-			f"👥 Members: {int(member_count):,}\n"
-			f"🏷 Category: {category}\n\n"
-			f"⚡ Accepted Users: {int(accepted_count):,}\n"
-			f"🎯 Milestone Hit: {int(milestone):,}",
+		await _send_log_message(
+			client,
+			"🚀 Milestone Reached\n\n"
+			f"📡 Channel: {channel_title}\n"
+			f"🆔 ID: {int(channel_id)}\n"
+			f"👥 Total Accepted: {int(accepted_count):,}\n"
+			f"📅 Today: {accepted_today:,}\n"
+			f"🔥 Milestone: {int(milestone):,}",
 		)
 
 		await update_channel_milestone_snapshot(

@@ -1,5 +1,6 @@
 from armada.__init__ import bot, filters, InlineKeyboardMarkup, InlineKeyboardButton
 from armada.utils.auth import is_emperor, verify_active_user
+from armada.utils.access_gate import enforce_access
 from armada.utils.stats_helper import get_user_stats
 from armada.utils.formatters import format_user_stats
 
@@ -9,6 +10,9 @@ from armada.utils.formatters import format_user_stats
 # =========================
 @bot.on_message(filters.command("stats"))
 async def stats_command(client, message):
+    if not await enforce_access(client, message):
+        return
+
     user = getattr(message, "from_user", None)
     if not user:
         return

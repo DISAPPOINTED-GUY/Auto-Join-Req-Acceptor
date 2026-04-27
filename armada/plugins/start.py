@@ -1,4 +1,5 @@
 from armada.__init__ import InlineKeyboardButton, InlineKeyboardMarkup, bot, filters
+from armada.utils.access_gate import enforce_access
 from armada.resources.others import *
 
 
@@ -6,6 +7,9 @@ from armada.resources.others import *
 
 @bot.on_message(filters.command("start"))
 async def start_command(client, message):
+	if not await enforce_access(client, message):
+		return
+
 	user = getattr(message, "from_user", None)
 	if not user:
 		return

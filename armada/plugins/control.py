@@ -1,6 +1,6 @@
 from armada.__init__ import bot, filters
 from armada.database.active_users import set_status
-from armada.utils.auth import verify_active_user
+from armada.utils.access_gate import enforce_access
 from armada.resources.others import *
 
 
@@ -24,8 +24,7 @@ async def _handle_status_change(client, message, status: str, reply_text: str):
 	if not user:
 		return
 
-	if not await verify_active_user(client, int(user.id)):
-		await message.reply(ACCESS_DENIED_TEXT)
+	if not await enforce_access(client, message):
 		return
 
 	channel_id = await _parse_channel_id(message)

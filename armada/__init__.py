@@ -62,6 +62,7 @@ try:
         stats_collection = db['stats']
         access_keys_collection = db['access_keys']
         user_state_collection = db['user_states']
+        async_user_state_collection = async_db['user_states']
         users_collection = async_db['users']
         active_users_collection = async_db['active_users']
         channels_collection = async_db['channels']

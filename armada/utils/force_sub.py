@@ -1,15 +1,32 @@
-from armada.__init__ import FORCE_SUB_CHANNELS, logger
+from datetime import datetime, timedelta, timezone
+
+from armada.__init__ import FORCE_SUB_CHANNELS, InlineKeyboardButton, InlineKeyboardMarkup, async_user_state_collection, logger
+from pyrogram.errors import MessageNotModified
+
+
+_FORCE_SUB_PROMPT_WINDOW_SECONDS = 45
+_FORCE_SUB_PROMPT_INDEX_READY = False
+
+
+async def _ensure_prompt_index() -> None:
+	global _FORCE_SUB_PROMPT_INDEX_READY
+	if _FORCE_SUB_PROMPT_INDEX_READY:
+		return
+
+	await async_user_state_collection.create_index("user_id", unique=True)
+	_FORCE_SUB_PROMPT_INDEX_READY = True
 
 
 async def check_force_sub(client, user_id: int) -> bool:
 	if not FORCE_SUB_CHANNELS:
 		return True
 
+	valid_statuses = {"member", "administrator", "creator"}
 	for channel in FORCE_SUB_CHANNELS:
 		try:
 			member = await client.get_chat_member(channel, int(user_id))
 			status = str(member.status).lower()
-			if status in {"left", "kicked", "banned"}:
+			if status not in valid_statuses:
 				return False
 		except Exception as exc:
 			logger.warning(f"Force-sub check failed for channel {channel}: {exc}")
@@ -34,3 +51,159 @@ async def get_invite_links(client) -> list:
 			logger.warning(f"Could not fetch invite link for channel {channel}: {exc}")
 
 	return links
+
+
+async def _should_send_force_sub_prompt(user_id: int, window_seconds: int = _FORCE_SUB_PROMPT_WINDOW_SECONDS) -> bool:
+	await _ensure_prompt_index()
+	now = datetime.now(timezone.utc)
+	cutoff = now - timedelta(seconds=max(1, int(window_seconds)))
+	result = await async_user_state_collection.update_one(
+		{
+			"user_id": int(user_id),
+			"$or": [
+				{"force_sub_prompt_at": {"$lte": cutoff}},
+				{"force_sub_prompt_at": {"$exists": False}},
+			],
+		},
+		{
+			"$set": {
+				"user_id": int(user_id),
+				"force_sub_prompt_at": now,
+			},
+		},
+		upsert=True,
+	)
+	return bool(result.upserted_id is not None or result.modified_count)
+
+
+async def clear_force_sub_prompt(user_id: int) -> None:
+	await _ensure_prompt_index()
+	await async_user_state_collection.update_one(
+		{"user_id": int(user_id)},
+		{
+			"$unset": {
+				"force_sub_prompt_at": "",
+				"force_sub_prompt_message_id": "",
+				"force_sub_prompt_chat_id": "",
+				"force_sub_prompt_text": "",
+			}
+		},
+		upsert=False,
+	)
+
+
+async def _get_last_prompt_state(user_id: int) -> dict:
+	await _ensure_prompt_index()
+	doc = await async_user_state_collection.find_one(
+		{"user_id": int(user_id)},
+		{
+			"_id": 0,
+			"force_sub_prompt_message_id": 1,
+			"force_sub_prompt_chat_id": 1,
+			"force_sub_prompt_text": 1,
+		},
+	)
+	return doc or {}
+
+
+async def _store_prompt_state(user_id: int, chat_id: int, message_id: int, text: str) -> None:
+	await _ensure_prompt_index()
+	await async_user_state_collection.update_one(
+		{"user_id": int(user_id)},
+		{
+			"$set": {
+				"force_sub_prompt_chat_id": int(chat_id),
+				"force_sub_prompt_message_id": int(message_id),
+				"force_sub_prompt_text": str(text),
+			}
+		},
+		upsert=True,
+	)
+
+
+async def _edit_existing_prompt_if_possible(client, user_id: int, text: str, markup) -> bool:
+	state = await _get_last_prompt_state(user_id)
+	chat_id = state.get("force_sub_prompt_chat_id")
+	message_id = state.get("force_sub_prompt_message_id")
+	last_text = state.get("force_sub_prompt_text")
+	if chat_id is None or message_id is None:
+		return False
+
+	if str(last_text or "") == str(text):
+		return True
+
+	try:
+		await client.edit_message_text(int(chat_id), int(message_id), text, reply_markup=markup)
+		await _store_prompt_state(user_id, int(chat_id), int(message_id), text)
+		return True
+	except MessageNotModified:
+		return True
+	except Exception:
+		return False
+
+
+async def send_force_sub_prompt(client, update) -> bool:
+	try:
+		user = getattr(update, "from_user", None)
+		if not user:
+			return False
+
+		user_id = int(user.id)
+		should_send = await _should_send_force_sub_prompt(user_id)
+
+		links = await get_invite_links(client)
+		buttons = [[InlineKeyboardButton("➕ Join Channel", url=link)] for link in links[:2]]
+		buttons.append([InlineKeyboardButton("✅ Verify", callback_data="verify_force_sub")])
+		markup = InlineKeyboardMarkup(buttons)
+		text = "Please join the following channels"
+
+		if not should_send:
+			edited = await _edit_existing_prompt_if_possible(client, user_id, text, markup)
+			if edited:
+				return True
+
+		message = getattr(update, "message", None)
+		if message is not None:
+			try:
+				sent = await message.edit_text(text, reply_markup=markup)
+				target_message = sent or message
+				chat = getattr(target_message, "chat", None)
+				chat_id = getattr(chat, "id", None)
+				message_id = getattr(target_message, "id", None)
+				if chat_id is not None and message_id is not None:
+					await _store_prompt_state(user_id, int(chat_id), int(message_id), text)
+			except MessageNotModified:
+				target_message = message
+				chat = getattr(target_message, "chat", None)
+				chat_id = getattr(chat, "id", None)
+				message_id = getattr(target_message, "id", None)
+				if chat_id is not None and message_id is not None:
+					await _store_prompt_state(user_id, int(chat_id), int(message_id), text)
+			return True
+
+		if hasattr(update, "reply"):
+			sent = await update.reply(text, reply_markup=markup)
+			chat = getattr(sent, "chat", None)
+			chat_id = getattr(chat, "id", None)
+			message_id = getattr(sent, "id", None)
+			if chat_id is not None and message_id is not None:
+				await _store_prompt_state(user_id, int(chat_id), int(message_id), text)
+			return True
+
+		sent = await client.send_message(user_id, text, reply_markup=markup)
+		chat = getattr(sent, "chat", None)
+		chat_id = getattr(chat, "id", None)
+		message_id = getattr(sent, "id", None)
+		if chat_id is not None and message_id is not None:
+			await _store_prompt_state(user_id, int(chat_id), int(message_id), text)
+
+		return True
+	except Exception as exc:
+		logger.warning("Force-sub prompt failed for %s: %s", getattr(getattr(update, 'from_user', None), 'id', 'unknown'), exc)
+		try:
+			user = getattr(update, "from_user", None)
+			if user:
+				await clear_force_sub_prompt(int(user.id))
+		except Exception:
+			pass
+		return False

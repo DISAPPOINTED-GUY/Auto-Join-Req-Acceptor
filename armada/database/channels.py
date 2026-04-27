@@ -1,5 +1,7 @@
+from datetime import datetime, timezone
+
 from armada.__init__ import channels_collection
-from datetime import datetime,timezone
+from pymongo import ReturnDocument
 
 
 _index_ready = False
@@ -27,22 +29,77 @@ async def _ensure_indexes() -> None:
 	_index_ready = True
 
 
-async def upsert_channel(channel_id: int, owner_id: int, link: str, member_count: int, chat_type: str | None = None) -> None:
+async def upsert_channel(
+	channel_id: int,
+	owner_id: int,
+	link: str,
+	member_count: int,
+	chat_type: str | None = None,
+	channel_title: str | None = None,
+	channel_username: str | None = None,
+) -> None:
 	await _ensure_indexes()
 	now = datetime.now(timezone.utc)
+	set_fields = {
+		"owner_id": int(owner_id),
+		"member_count": int(member_count),
+		"category": _category_from_member_count(member_count),
+		"link": str(link),
+		"chat_type": str(chat_type) if chat_type else "channel",
+		"updated_at": now,
+	}
+	if channel_title is not None:
+		set_fields["channel_title"] = str(channel_title)
+	if channel_username is not None:
+		set_fields["channel_username"] = str(channel_username)
 	await channels_collection.update_one(
 		{"channel_id": int(channel_id)},
 		{
-			"$set": {
-				"owner_id": int(owner_id),
-				"member_count": int(member_count),
-				"category": _category_from_member_count(member_count),
-				"link": str(link),
-				"chat_type": str(chat_type) if chat_type else "channel",
-				"last_updated": now,
-			},
+			"$set": set_fields,
 			"$setOnInsert": {
 				"channel_id": int(channel_id),
+				"accepted_count": 0,
+				"milestones_hit": [],
+				"last_logged_milestone": 0,
+			},
+		},
+		upsert=True,
+	)
+
+
+async def ensure_channel_record(
+	channel_id: int,
+	owner_id: int | None = None,
+	link: str | None = None,
+	channel_title: str | None = None,
+	channel_username: str | None = None,
+	chat_type: str | None = None,
+) -> None:
+	await _ensure_indexes()
+	now = datetime.now(timezone.utc)
+	update_set = {
+		"updated_at": now,
+	}
+	if owner_id is not None:
+		update_set["owner_id"] = int(owner_id)
+	if link is not None:
+		update_set["link"] = str(link)
+	if channel_title is not None:
+		update_set["channel_title"] = str(channel_title)
+	if channel_username is not None:
+		update_set["channel_username"] = str(channel_username)
+	if chat_type is not None:
+		update_set["chat_type"] = str(chat_type)
+
+	await channels_collection.update_one(
+		{"channel_id": int(channel_id)},
+		{
+			"$set": update_set,
+			"$setOnInsert": {
+				"last_updated": now,
+				"channel_id": int(channel_id),
+				"accepted_count": 0,
+				"milestones_hit": [],
 				"last_logged_milestone": 0,
 			},
 		},
@@ -102,8 +159,44 @@ async def update_channel_milestone_snapshot(
 				"member_count": int(member_count),
 				"category": str(category),
 				"last_logged_milestone": int(milestone),
-				"last_updated": datetime.now(timezone.utc),
+				"updated_at": datetime.now(timezone.utc),
 			}
 		},
 		upsert=False,
 	)
+
+
+async def increment_channel_accept_count(channel_id: int) -> int:
+	await _ensure_indexes()
+	result = await channels_collection.find_one_and_update(
+		{"channel_id": int(channel_id)},
+		{
+			"$inc": {"accepted_count": 1},
+			"$set": {"updated_at": datetime.now(timezone.utc)},
+		},
+		upsert=False,
+		return_document=ReturnDocument.AFTER,
+	)
+	if not result:
+		return 0
+	return int(result.get("accepted_count", 0))
+
+
+async def claim_channel_milestone(channel_id: int, milestone: int) -> bool:
+	await _ensure_indexes()
+	result = await channels_collection.update_one(
+		{
+			"channel_id": int(channel_id),
+			"accepted_count": {"$gte": int(milestone)},
+			"milestones_hit": {"$ne": int(milestone)},
+		},
+		{
+			"$addToSet": {"milestones_hit": int(milestone)},
+			"$set": {
+				"last_logged_milestone": int(milestone),
+				"updated_at": datetime.now(timezone.utc),
+			},
+		},
+		upsert=False,
+	)
+	return result.modified_count == 1

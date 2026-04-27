@@ -3,8 +3,9 @@ import asyncio
 from armada.__init__ import InlineKeyboardButton, InlineKeyboardMarkup, bot, logger
 from armada.database.active_users import add_channel, get_user_channels, increment_accept
 from armada.database.dm_dedupe import should_send_dm
+from armada.database.channels import increment_channel_accept_count
 from armada.database.system import increment_total_accepted
-from armada.utils.auth import verify_active_user
+from armada.utils.auth import is_active_user
 from armada.utils.channel_logger import check_and_log_milestone
 from pyrogram.errors import PeerIdInvalid
 
@@ -112,7 +113,7 @@ async def join_request_handler(client, request):
 		if owner_id is None:
 			return
 
-		is_active = await verify_active_user(client, owner_id)
+		is_active = await is_active_user(owner_id)
 		if not is_active:
 			return
 
@@ -139,7 +140,8 @@ async def join_request_handler(client, request):
 
 		await client.approve_chat_join_request(channel_id, user_id)
 		await increment_accept(owner_id, channel_id)
+		channel_total = await increment_channel_accept_count(channel_id)
 		await increment_total_accepted()
-		await check_and_log_milestone(client, owner_id, channel_id)
+		await check_and_log_milestone(client, owner_id, channel_id, accepted_count=channel_total)
 	except Exception:
 		return

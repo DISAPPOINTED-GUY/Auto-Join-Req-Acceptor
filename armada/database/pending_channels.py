@@ -23,6 +23,8 @@ async def upsert_pending_channel(
 	user_id: int,
 	channel_id: int,
 	channel_link: str | None = None,
+	channel_title: str | None = None,
+	channel_username: str | None = None,
 	chat_type: str | None = None,
 ) -> None:
 	await _ensure_indexes()
@@ -31,6 +33,8 @@ async def upsert_pending_channel(
 		{
 			"$set": {
 				"channel_link": str(channel_link) if channel_link else None,
+				"channel_title": str(channel_title) if channel_title else None,
+				"channel_username": str(channel_username) if channel_username else None,
 				"chat_type": str(chat_type) if chat_type else None,
 				"created_at": datetime.now(timezone.utc),
 			}

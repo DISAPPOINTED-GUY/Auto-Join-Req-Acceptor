@@ -108,11 +108,9 @@ async def get_total_active_users() -> int:
 
 
 async def is_active_user(user_id: int) -> bool:
-	doc = await active_users_collection.find_one(
-		{"user_id": int(user_id)},
-		{"_id": 1},
-	)
-	return bool(doc)
+	from armada.utils.auth import is_active_user as auth_is_active_user
+
+	return await auth_is_active_user(int(user_id))
 
 
 async def remove_user_if_no_channels(user_id: int) -> None:

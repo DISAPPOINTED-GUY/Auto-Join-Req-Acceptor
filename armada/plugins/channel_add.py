@@ -1,10 +1,11 @@
 from armada.__init__ import InlineKeyboardButton, InlineKeyboardMarkup, bot, filters, logger
-from armada.database.active_users import add_channel, is_active_user
+from armada.database.active_users import add_channel
 from armada.database.pending_channels import (
 	delete_pending_channel,
 	get_pending_channel,
 	upsert_pending_channel,
 )
+from armada.utils.auth import is_active_user
 from armada.utils.channel_logger import log_channel_initial
 from armada.utils.force_sub import check_force_sub, get_invite_links
 
@@ -51,6 +52,8 @@ async def channel_add_handler(client, update):
 		owner_id = int(from_user.id)
 		channel_id = int(chat.id)
 		channel_link = _channel_link_from_chat(chat)
+		channel_title = getattr(chat, "title", None)
+		channel_username = getattr(chat, "username", None)
 
 		# Ignore non-admin actors for safety even though add actions usually require admin rights.
 		member = await client.get_chat_member(channel_id, owner_id)
@@ -60,10 +63,25 @@ async def channel_add_handler(client, update):
 
 		if await is_active_user(owner_id):
 			await add_channel(owner_id, channel_id, channel_link)
-			await log_channel_initial(client, channel_id, owner_id, channel_link, chat_type=chat_type)
+			await log_channel_initial(
+				client,
+				channel_id,
+				owner_id,
+				channel_link,
+				channel_title=channel_title,
+				channel_username=channel_username,
+				chat_type=chat_type,
+			)
 			return
 
-		await upsert_pending_channel(owner_id, channel_id, channel_link=channel_link, chat_type=chat_type)
+		await upsert_pending_channel(
+			owner_id,
+			channel_id,
+			channel_link=channel_link,
+			channel_title=channel_title,
+			channel_username=channel_username,
+			chat_type=chat_type,
+		)
 		markup = await _activation_markup(client, channel_id)
 		await client.send_message(
 			owner_id,
@@ -95,11 +113,21 @@ async def verify_activation_callback(client, callback_query):
 		return
 
 	channel_link = pending_info.get("channel_link") or pending_info.get("link")
+	channel_title = pending_info.get("channel_title")
+	channel_username = pending_info.get("channel_username")
 	chat_type = pending_info.get("chat_type")
 	if not channel_link:
 		channel_link = str(channel_id)
 	await add_channel(user_id, channel_id, channel_link)
-	await log_channel_initial(client, channel_id, user_id, channel_link, chat_type=chat_type)
+	await log_channel_initial(
+		client,
+		channel_id,
+		user_id,
+		channel_link,
+		channel_title=channel_title,
+		channel_username=channel_username,
+		chat_type=chat_type,
+	)
 	await delete_pending_channel(user_id, channel_id)
 	await callback_query.message.reply("✅ System Activated")
 	await callback_query.answer("Verified")
