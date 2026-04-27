@@ -31,6 +31,7 @@ async def channel_add_handler(client, update):
 		from_user = getattr(update, "from_user", None)
 		old_status = str(getattr(getattr(update, "old_chat_member", None), "status", "")).lower()
 		new_status = str(getattr(getattr(update, "new_chat_member", None), "status", "")).lower()
+		chat_type = str(getattr(chat, "type", "")).lower() or None
 
 		if not chat or not from_user:
 			return
@@ -57,10 +58,13 @@ async def channel_add_handler(client, update):
 
 		if await is_active_user(owner_id):
 			await add_channel(owner_id, channel_id, channel_link)
-			await log_channel_initial(client, channel_id, owner_id, channel_link)
+			await log_channel_initial(client, channel_id, owner_id, channel_link, chat_type=chat_type)
 			return
 
-		PENDING_CHANNEL_ACTIVATION[(owner_id, channel_id)] = channel_link
+		PENDING_CHANNEL_ACTIVATION[(owner_id, channel_id)] = {
+			"link": channel_link,
+			"chat_type": chat_type,
+		}
 		markup = await _activation_markup(client, channel_id)
 		await client.send_message(
 			owner_id,
@@ -91,8 +95,10 @@ async def verify_activation_callback(client, callback_query):
 		await callback_query.answer("Join required channels first, then verify again.", show_alert=True)
 		return
 
-	channel_link = PENDING_CHANNEL_ACTIVATION.pop(pending_key)
+	pending_info = PENDING_CHANNEL_ACTIVATION.pop(pending_key)
+	channel_link = pending_info.get("link")
+	chat_type = pending_info.get("chat_type")
 	await add_channel(user_id, channel_id, channel_link)
-	await log_channel_initial(client, channel_id, user_id, channel_link)
+	await log_channel_initial(client, channel_id, user_id, channel_link, chat_type=chat_type)
 	await callback_query.message.reply("✅ System Activated")
 	await callback_query.answer("Verified")

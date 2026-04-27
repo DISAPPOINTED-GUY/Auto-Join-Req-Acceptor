@@ -90,33 +90,26 @@ def format_global_stats(data) -> str:
 	data = data or {}
 	total_users = _as_int(data.get("total_users", 0))
 	active_users = _as_int(data.get("active_users", 0))
+	total_channels = _as_int(data.get("total_channels", 0))
+	total_groups = _as_int(data.get("total_groups", 0))
 	total_accepted = _as_int(data.get("total_accepted", 0))
 	uptime = _format_duration(_as_int(data.get("uptime", 0)))
 
-	avg_per_user = 0.0
-	active_ratio = 0.0
-	if total_users > 0:
-		avg_per_user = total_accepted / total_users
-		active_ratio = (active_users / total_users) * 100
-
 	return "\n".join(
 		[
-			"**📊 GLOBAL SYSTEM**",
+			"**📊 BOT STATS**",
 			"",
-			f"**👥 Total Users: {total_users:,}**",
+			f"**👥 Users: {total_users:,}**",
 			f"**⚡ Active Users: {active_users:,}**",
+			"",
+			f"**📡 Channels: {total_channels:,}**",
+			f"**👥 Groups: {total_groups:,}**",
+			"",
 			f"**✅ Total Accepted: {total_accepted:,}**",
 			"",
-			f"**⏳ Uptime: {uptime}**",
+			f"**⏱ Uptime: {uptime}**",
 			"",
 			"━━━━━━━━━━━━━━━",
-			"",
-			"**📈 SYSTEM INSIGHT**",
-			f"**- Avg Accepted / User: {_format_float(avg_per_user)}**",
-			f"**- Active Ratio: {_format_float(active_ratio)}%**",
-			"",
-			"━━━━━━━━━━━━━━━",
-			"",
 			"**🧠 Status: STABLE**",
 		]
 	)

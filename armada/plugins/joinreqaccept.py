@@ -1,8 +1,33 @@
-from armada.__init__ import bot
+import asyncio
+import time
+
+from armada.__init__ import bot, logger
 from armada.database.active_users import add_channel, get_user_channels, increment_accept
 from armada.database.system import increment_total_accepted
 from armada.utils.auth import verify_active_user
 from armada.utils.channel_logger import check_and_log_milestone
+from pyrogram.errors import PeerIdInvalid
+
+
+_DM_RECENT = {}
+_DM_RECENT_LOCK = asyncio.Lock()
+_DM_RECENT_TTL = 300
+
+
+async def _should_send_dm(user_id: int, channel_id: int) -> bool:
+	key = (int(user_id), int(channel_id))
+	now = time.monotonic()
+
+	async with _DM_RECENT_LOCK:
+		stale_keys = [dm_key for dm_key, ts in _DM_RECENT.items() if now - ts > _DM_RECENT_TTL]
+		for stale_key in stale_keys:
+			_DM_RECENT.pop(stale_key, None)
+
+		if key in _DM_RECENT:
+			return False
+
+		_DM_RECENT[key] = now
+		return True
 
 
 async def _resolve_owner_id(request):
@@ -24,7 +49,20 @@ async def _resolve_owner_id(request):
 async def join_request_handler(client, request):
 	try:
 		channel_id = int(request.chat.id)
-		user_id = int(request.from_user.id)
+		from_user = getattr(request, "from_user", None)
+		if not from_user:
+			return
+
+		user_id = int(from_user.id)
+
+		if await _should_send_dm(user_id, channel_id):
+			try:
+				await client.send_message(user_id, "⚙️ Join request received. Processing your request now.")
+			except PeerIdInvalid:
+				logger.warning("Failed to DM join requester %s for channel %s: PeerIdInvalid", user_id, channel_id)
+			except Exception:
+				logger.warning("Failed to DM join requester %s for channel %s", user_id, channel_id, exc_info=True)
+
 		owner_id = await _resolve_owner_id(request)
 		invite_link = getattr(request, "invite_link", None)
 		link = getattr(invite_link, "invite_link", None)

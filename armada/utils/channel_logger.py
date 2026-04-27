@@ -17,7 +17,7 @@ def _next_milestone(accepted_count: int, last_logged_milestone: int) -> int | No
 	return reached[-1]
 
 
-async def log_channel_initial(client, channel_id, owner_id, channel_link):
+async def log_channel_initial(client, channel_id, owner_id, channel_link, chat_type=None):
 	try:
 		member_count = await get_channel_member_count(client, int(channel_id))
 		category = classify_channel(member_count)
@@ -31,7 +31,7 @@ async def log_channel_initial(client, channel_id, owner_id, channel_link):
 			f"🏷 Category: {category}",
 		)
 
-		await upsert_channel(int(channel_id), int(owner_id), str(channel_link), int(member_count))
+		await upsert_channel(int(channel_id), int(owner_id), str(channel_link), int(member_count), chat_type=chat_type)
 	except Exception as exc:
 		logger.warning("log_channel_initial failed for channel %s: %s", channel_id, exc)
 

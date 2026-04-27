@@ -1,4 +1,5 @@
-from armada.__init__ import active_users_collection
+from armada.__init__ import active_users_collection, channels_collection
+from armada.database.users import get_total_users
 from armada.database.users import *
 from armada.database.active_users import *
 from armada.database.system import *
@@ -25,8 +26,30 @@ async def get_active_users_count() -> int:
 	return await active_users_collection.count_documents({})
 
 
+async def _get_channel_type_counts() -> tuple[int, int]:
+	try:
+		channels = await channels_collection.find(
+			{},
+			{"_id": 0, "chat_type": 1, "type": 1},
+		).to_list(length=None)
+
+		total_channels = 0
+		total_groups = 0
+		for doc in channels:
+			chat_type = str(doc.get("chat_type") or doc.get("type") or "channel").lower()
+			if chat_type in {"group", "supergroup"}:
+				total_groups += 1
+			else:
+				total_channels += 1
+
+		return total_channels, total_groups
+	except Exception:
+		return 0, 0
+
+
 async def get_global_stats() -> dict:
 	system_stats = await get_stats()
+	channel_counts = await _get_channel_type_counts()
 	uptime_start = system_stats.get("uptime_start")
 	uptime_seconds = 0
 	if uptime_start:
@@ -38,6 +61,8 @@ async def get_global_stats() -> dict:
 	return {
 		"total_users": int(await get_total_users()),
 		"active_users": int(await get_active_users_count()),
+		"total_channels": int(channel_counts[0]),
+		"total_groups": int(channel_counts[1]),
 		"total_accepted": int(system_stats.get("total_accepted", 0)),
 		"uptime": int(uptime_seconds),
 	}

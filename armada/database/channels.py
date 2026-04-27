@@ -27,7 +27,7 @@ async def _ensure_indexes() -> None:
 	_index_ready = True
 
 
-async def upsert_channel(channel_id: int, owner_id: int, link: str, member_count: int) -> None:
+async def upsert_channel(channel_id: int, owner_id: int, link: str, member_count: int, chat_type: str | None = None) -> None:
 	await _ensure_indexes()
 	now = datetime.now(timezone.utc)
 	await channels_collection.update_one(
@@ -38,6 +38,7 @@ async def upsert_channel(channel_id: int, owner_id: int, link: str, member_count
 				"member_count": int(member_count),
 				"category": _category_from_member_count(member_count),
 				"link": str(link),
+				"chat_type": str(chat_type) if chat_type else "channel",
 				"last_updated": now,
 			},
 			"$setOnInsert": {
