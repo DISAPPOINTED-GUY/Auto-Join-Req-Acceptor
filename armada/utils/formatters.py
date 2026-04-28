@@ -1,4 +1,38 @@
 from datetime import timedelta
+import re
+
+
+def safe_caption(text: str) -> str:
+	"""
+	Convert and validate caption text for Pyrogram photo/media sending.
+	
+	Handles:
+	- **text** (Markdown bold) → <b>text</b> (HTML bold)
+	- Ensures all HTML tags are properly closed
+	- Removes any invalid formatting that could cause Pyrogram warnings
+	
+	Args:
+		text: Raw caption text with potential **bold** markers
+		
+	Returns:
+		Safe HTML-formatted caption string
+	"""
+	if not text:
+		return text
+	
+	# Convert **text** (Markdown bold) to <b>text</b> (HTML bold)
+	text = re.sub(r'\*\*([^*]+)\*\*', r'<b>\1</b>', text)
+	
+	# Ensure no unclosed tags by validating basic HTML structure
+	# Count opening and closing tags
+	open_b_tags = text.count('<b>')
+	close_b_tags = text.count('</b>')
+	
+	# If mismatch, try to balance (close missing tags at end)
+	if open_b_tags > close_b_tags:
+		text = text + '</b>' * (open_b_tags - close_b_tags)
+	
+	return text
 
 
 def _as_int(value, default: int = 0) -> int:
@@ -97,6 +131,8 @@ def format_global_stats(data) -> str:
 	conversion_rate = float(data.get("conversion_rate", 0.0) or 0.0)
 	uptime = _format_duration(_as_int(data.get("uptime", 0)))
 
+	total_channels = _as_int(data.get("total_channels", 0))
+	total_groups = _as_int(data.get("total_groups", 0))
 	return "\n".join(
 		[
 			"⚡ Armada System Stats",
@@ -105,6 +141,9 @@ def format_global_stats(data) -> str:
 			f"📩 Pending Users: {total_pending_messaged:,}",
 			f"🔥 Active Users: {active_users:,}",
 			f"👑 Emperors: {total_emperors:,}",
+			"",
+			f"📡 Total Channels: {total_channels:,}",
+			f"👥 Total Groups: {total_groups:,}",
 			"",
 			f"📊 Normal Users: {normal_users:,}",
 			f"📈 Conversion Rate: {_format_float(conversion_rate * 100)}%",

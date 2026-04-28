@@ -3,6 +3,7 @@ from armada.utils.access_gate import enforce_access
 from armada.database.users import update_last_active
 from armada.resources.others import *
 from armada.utils.image_loader import get_random_image_path
+from armada.utils.formatters import safe_caption
 
 
 
@@ -28,7 +29,7 @@ async def start_command(client, message):
 	try:
 		await message.reply_photo(
 			photo=get_random_image_path(),
-			caption=START_TEXT,
+			caption=safe_caption(START_TEXT),
 			reply_markup=markup_keyboard,
 		)
 	except Exception:

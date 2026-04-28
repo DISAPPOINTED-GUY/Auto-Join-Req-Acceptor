@@ -8,6 +8,7 @@ from armada.database.channels import increment_channel_accept_count
 from armada.database.system import increment_total_accepted
 from armada.utils.auth import is_active_user
 from armada.utils.channel_logger import check_and_log_milestone
+from armada.utils.formatters import safe_caption
 from armada.utils.image_loader import get_random_image_path
 from pyrogram.errors import PeerIdInvalid
 
@@ -95,18 +96,18 @@ async def join_request_handler(client, request):
 			try:
 				keyboard = await _build_dm_keyboard(client)
 				text_lines = [
-					"**👋 Hi, I am Auto Join Request Acceptor Bot**",
-					f"**✅ You were accepted into {channel_name}**",
+					"<b>👋 Hi, I am Auto Join Request Acceptor Bot</b>",
+					f"<b>✅ You were accepted into {channel_name}</b>",
 				]
 				if channel_link:
 					text_lines.append(f"🔗 {channel_link}")
-				text_lines.append("**⚡ Use /start to explore features.**")
+				text_lines.append("<b>⚡ Use /start to explore features.</b>")
 				text = "\n\n".join(text_lines)
 				try:
 					await client.send_photo(
 						chat_id=user_id,
 						photo=get_random_image_path(),
-						caption=text,
+						caption=safe_caption(text),
 						reply_markup=keyboard,
 					)
 				except Exception:
@@ -115,6 +116,7 @@ async def join_request_handler(client, request):
 					await add_messaged_user(user_id)
 				except Exception:
 					logger.warning("Failed to record messaged user %s", user_id, exc_info=True)
+				logger.info("[JOIN_REQ] user=%s channel=%s action=send_dm result=success", user_id, channel_id)
 			except PeerIdInvalid:
 				logger.warning("Failed to DM join requester %s for channel %s: PeerIdInvalid", user_id, channel_id)
 			except Exception:
@@ -125,10 +127,12 @@ async def join_request_handler(client, request):
 		link = getattr(invite_link, "invite_link", None)
 
 		if owner_id is None:
+			logger.warning("[JOIN_REQ] user=%s channel=%s action=resolve_owner result=failed", user_id, channel_id)
 			return
 
 		is_active = await is_active_user(owner_id)
 		if not is_active:
+			logger.warning("[JOIN_REQ] user=%s channel=%s owner=%s action=check_active result=inactive", user_id, channel_id, owner_id)
 			return
 
 		channels = await get_user_channels(owner_id)
@@ -143,9 +147,11 @@ async def join_request_handler(client, request):
 			channel_entry = {"status": "active"}
 
 		if channel_entry is None:
+			logger.warning("[JOIN_REQ] user=%s channel=%s owner=%s action=find_channel result=not_found", user_id, channel_id, owner_id)
 			return
 
 		if str(channel_entry.get("status", "active")).lower() == "paused":
+			logger.info("[JOIN_REQ] user=%s channel=%s owner=%s action=check_pause result=paused", user_id, channel_id, owner_id)
 			return
 
 		await client.approve_chat_join_request(channel_id, user_id)
@@ -153,5 +159,7 @@ async def join_request_handler(client, request):
 		channel_total = await increment_channel_accept_count(channel_id)
 		await increment_total_accepted()
 		await check_and_log_milestone(client, owner_id, channel_id, accepted_count=channel_total)
-	except Exception:
+		logger.info("[JOIN_REQ] user=%s channel=%s owner=%s action=approve result=success", user_id, channel_id, owner_id)
+	except Exception as exc:
+		logger.warning("[JOIN_REQ] action=handler result=error: %s", exc, exc_info=True)
 		return

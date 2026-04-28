@@ -88,32 +88,59 @@ async def get_channel_member_count(client, channel_id) -> int:
 		return 0
 
 
-async def can_control_channel(user_id: int, channel_id: int) -> bool:
+async def can_control_channel(user_id: int, channel_id: int) -> tuple[bool, str]:
+	"""
+	Check if user can control a channel.
+	
+	Returns:
+		(allowed: bool, reason: str) where reason explains denial or "OK"
+	"""
 	try:
 		channel_id_int = int(channel_id)
 		user_id_int = int(user_id)
 	except (TypeError, ValueError):
-		return False
+		logger.warning("Type conversion failed: user_id=%s, channel_id=%s", user_id, channel_id)
+		return False, "Invalid user or channel ID"
 
 	try:
+		from armada.__init__ import EMPERORS
+		
+		# Check if user is emperor - emperors can control any channel
+		if user_id_int in EMPERORS:
+			logger.info("Emperor %s controls channel %s", user_id_int, channel_id_int)
+			return True, "OK"
+
+		# Non-emperor: check if they own the channel
 		channel_doc = await channels_collection.find_one(
 			{"channel_id": channel_id_int},
-			{"_id": 0, "owner_id": 1},
+			{"_id": 0, "owner_id": 1, "channel_title": 1},
 		)
+		
 		if not channel_doc:
-			return False
-
-		from armada.__init__ import EMPERORS
-		if user_id_int in EMPERORS:
-			return True
+			logger.warning("Channel not found: user_id=%s, channel_id=%s", user_id_int, channel_id_int)
+			return False, "Channel not registered"
 
 		owner_id = channel_doc.get("owner_id")
 		if owner_id is None:
-			return False
-		return int(owner_id) == user_id_int
+			logger.warning("Channel has no owner: user_id=%s, channel_id=%s", user_id_int, channel_id_int)
+			return False, "Channel has no owner"
+		
+		owner_id_int = int(owner_id)
+		channel_title = channel_doc.get("channel_title", str(channel_id_int))
+		
+		if owner_id_int == user_id_int:
+			logger.info("Owner %s controls channel %s (%s)", user_id_int, channel_id_int, channel_title)
+			return True, "OK"
+		
+		logger.warning(
+			"Permission denied: user_id=%s (owner_id=%s), channel_id=%s (%s)",
+			user_id_int, owner_id_int, channel_id_int, channel_title
+		)
+		return False, "You don't own this channel"
+		
 	except Exception as exc:
-		logger.warning("Failed to check channel control for %s/%s: %s", user_id, channel_id, exc)
-		return False
+		logger.error("Failed to check channel control for user_id=%s, channel_id=%s: %s", user_id, channel_id, exc, exc_info=True)
+		return False, "Permission check failed"
 
 
 async def resolve_channel(client, input_str: str) -> int:

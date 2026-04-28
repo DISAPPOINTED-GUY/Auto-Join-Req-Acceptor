@@ -1,4 +1,4 @@
-from armada.__init__ import FloodWait, asyncio, bot, filters
+from armada.__init__ import FloodWait, asyncio, bot, filters, logger
 from armada.database.active_users import get_channel_status, set_status as set_channel_status
 from armada.utils.access_gate import enforce_access
 from armada.utils.channel_utils import can_control_channel, get_user_channels, resolve_channel
@@ -28,9 +28,9 @@ async def _resolve_target_channel(client, message, channel_input: str | None) ->
 		await message.reply("Invalid channel")
 		return None
 
-	allowed = await can_control_channel(int(user.id), int(channel_id))
+	allowed, reason = await can_control_channel(int(user.id), int(channel_id))
 	if not allowed:
-		await message.reply("Not allowed")
+		await message.reply(reason)
 		return None
 
 	channel_name = str(channel_id)
@@ -102,7 +102,9 @@ async def pause_command(client, message):
 	if not user:
 		return
 
-	await set_channel_status(int(user.id), channel_id, "paused")
+	user_id = int(user.id)
+	await set_channel_status(user_id, channel_id, "paused")
+	logger.info("[CONTROL] user=%s channel=%s action=pause result=success", user_id, channel_id)
 	await message.reply(f"{channel_name}: paused")
 
 
@@ -122,7 +124,9 @@ async def resume_command(client, message):
 	if not user:
 		return
 
-	await set_channel_status(int(user.id), channel_id, "active")
+	user_id = int(user.id)
+	await set_channel_status(user_id, channel_id, "active")
+	logger.info("[CONTROL] user=%s channel=%s action=resume result=success", user_id, channel_id)
 	await message.reply(f"{channel_name}: resumed")
 
 
@@ -141,12 +145,19 @@ async def acceptall_command(client, message):
 	user = getattr(message, "from_user", None)
 	if not user:
 		return
-	if not await _ensure_channel_not_paused(message, int(user.id), channel_id, channel_name):
+	
+	user_id = int(user.id)
+	if not await _ensure_channel_not_paused(message, user_id, channel_id, channel_name):
+		logger.warning("[CONTROL] user=%s channel=%s action=acceptall result=paused", user_id, channel_id)
 		return
+	
 	accepted = await _accept_join_requests(client, channel_id, None)
 	if accepted <= 0:
+		logger.info("[CONTROL] user=%s channel=%s action=acceptall result=no_requests", user_id, channel_id)
 		await message.reply("No requests")
 		return
+	
+	logger.info("[CONTROL] user=%s channel=%s action=acceptall result=success count=%s", user_id, channel_id, accepted)
 	await message.reply(f"{channel_name}: accepted {accepted}")
 
 
@@ -191,10 +202,17 @@ async def accept_command(client, message):
 	user = getattr(message, "from_user", None)
 	if not user:
 		return
-	if not await _ensure_channel_not_paused(message, int(user.id), channel_id, channel_name):
+	
+	user_id = int(user.id)
+	if not await _ensure_channel_not_paused(message, user_id, channel_id, channel_name):
+		logger.warning("[CONTROL] user=%s channel=%s action=accept result=paused limit=%s", user_id, channel_id, limit)
 		return
+	
 	accepted = await _accept_join_requests(client, channel_id, limit)
 	if accepted <= 0:
+		logger.info("[CONTROL] user=%s channel=%s action=accept result=no_requests limit=%s", user_id, channel_id, limit)
 		await message.reply("No requests")
 		return
+	
+	logger.info("[CONTROL] user=%s channel=%s action=accept result=success count=%s limit=%s", user_id, channel_id, accepted, limit)
 	await message.reply(f"{channel_name}: accepted {accepted}")
