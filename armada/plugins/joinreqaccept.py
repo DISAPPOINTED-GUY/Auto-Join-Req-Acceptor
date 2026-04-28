@@ -6,6 +6,7 @@ from armada.database.dm_dedupe import should_send_dm
 from armada.database.messaged_users import add_messaged_user
 from armada.database.channels import increment_channel_accept_count
 from armada.database.system import increment_total_accepted
+from armada.database.pending_paused import add_pending_user
 from armada.utils.auth import is_active_user
 from armada.utils.channel_logger import check_and_log_milestone
 from armada.utils.formatters import safe_caption
@@ -92,6 +93,45 @@ async def join_request_handler(client, request):
 		chat = getattr(request, "chat", None)
 		channel_name, channel_link = _extract_channel_metadata(chat, request)
 
+		owner_id = await _resolve_owner_id(request)
+		invite_link = getattr(request, "invite_link", None)
+		link = getattr(invite_link, "invite_link", None)
+
+		if owner_id is None:
+			logger.warning("[JOIN_REQ] user=%s channel=%s action=resolve_owner result=failed", user_id, channel_id)
+			return
+
+		is_active = await is_active_user(owner_id)
+		if not is_active:
+			logger.warning("[JOIN_REQ] user=%s channel=%s owner=%s action=check_active result=inactive", user_id, channel_id, owner_id)
+			return
+
+		channels = await get_user_channels(owner_id)
+		channel_entry = next(
+			(ch for ch in channels if int(ch.get("channel_id", 0)) == channel_id),
+			None,
+		)
+
+		# Ensure the channel is mapped before incrementing counters.
+		if channel_entry is None and link:
+			await add_channel(owner_id, channel_id, link)
+			channel_entry = {"status": "active"}
+
+		if channel_entry is None:
+			logger.warning("[JOIN_REQ] user=%s channel=%s owner=%s action=find_channel result=not_found", user_id, channel_id, owner_id)
+			return
+
+		status = str(channel_entry.get("status", "active")).lower()
+		if status == "paused":
+			await add_pending_user(channel_id, user_id)
+			logger.info("[PAUSE_QUEUE] user=%s channel=%s action=store", user_id, channel_id)
+			if await should_send_dm(user_id, channel_id, window_seconds=45):
+				try:
+					await client.send_message(user_id, "⏳ Your request will be accepted soon.")
+				except Exception:
+					logger.warning("[PAUSE_QUEUE] user=%s channel=%s action=notify result=failed", user_id, channel_id, exc_info=True)
+			return
+
 		if await should_send_dm(user_id, channel_id, window_seconds=45):
 			try:
 				keyboard = await _build_dm_keyboard(client)
@@ -121,38 +161,6 @@ async def join_request_handler(client, request):
 				logger.warning("Failed to DM join requester %s for channel %s: PeerIdInvalid", user_id, channel_id)
 			except Exception:
 				logger.warning("Failed to DM join requester %s for channel %s", user_id, channel_id, exc_info=True)
-
-		owner_id = await _resolve_owner_id(request)
-		invite_link = getattr(request, "invite_link", None)
-		link = getattr(invite_link, "invite_link", None)
-
-		if owner_id is None:
-			logger.warning("[JOIN_REQ] user=%s channel=%s action=resolve_owner result=failed", user_id, channel_id)
-			return
-
-		is_active = await is_active_user(owner_id)
-		if not is_active:
-			logger.warning("[JOIN_REQ] user=%s channel=%s owner=%s action=check_active result=inactive", user_id, channel_id, owner_id)
-			return
-
-		channels = await get_user_channels(owner_id)
-		channel_entry = next(
-			(ch for ch in channels if int(ch.get("channel_id", 0)) == channel_id),
-			None,
-		)
-
-		# Ensure the channel is mapped before incrementing counters.
-		if channel_entry is None and link:
-			await add_channel(owner_id, channel_id, link)
-			channel_entry = {"status": "active"}
-
-		if channel_entry is None:
-			logger.warning("[JOIN_REQ] user=%s channel=%s owner=%s action=find_channel result=not_found", user_id, channel_id, owner_id)
-			return
-
-		if str(channel_entry.get("status", "active")).lower() == "paused":
-			logger.info("[JOIN_REQ] user=%s channel=%s owner=%s action=check_pause result=paused", user_id, channel_id, owner_id)
-			return
 
 		await client.approve_chat_join_request(channel_id, user_id)
 		await increment_accept(owner_id, channel_id)

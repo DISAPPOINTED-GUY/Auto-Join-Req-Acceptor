@@ -69,6 +69,7 @@ try:
         channels_collection = async_db['channels']
         system_collection = async_db['system']
         pending_channels_collection = async_db['pending_channels']
+        pending_paused_collection = async_db['pending_paused']
         broadcast_state_collection = async_db['broadcast_state']
         dm_dedupe_collection = async_db['dm_dedupe']
         logger.info("Connected to MongoDB successfully.")

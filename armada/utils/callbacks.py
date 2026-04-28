@@ -40,7 +40,7 @@ def _help_others_back_keyboard() -> InlineKeyboardMarkup:
 
 
 def _stats_back_keyboard() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back to /start", callback_data="start_menu")]])
+    return InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data="stats")]])
 
 
 async def _replace_help_message(callback_query, text: str, reply_markup=None):

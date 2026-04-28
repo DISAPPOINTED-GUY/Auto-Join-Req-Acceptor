@@ -1,5 +1,6 @@
-from armada.__init__ import FloodWait, asyncio, bot, filters, logger
-from armada.database.active_users import get_channel_status, set_status as set_channel_status
+from armada.__init__ import bot, filters, logger
+from armada.database.active_users import set_status as set_channel_status
+from armada.database.pending_paused import clear_channel as clear_pending_channel, get_pending_users, remove_pending_user
 from armada.utils.access_gate import enforce_access
 from armada.utils.channel_utils import can_control_channel, get_user_channels, resolve_channel
 
@@ -47,45 +48,26 @@ async def _resolve_target_channel(client, message, channel_input: str | None) ->
 	return int(channel_id), str(channel_name)
 
 
-async def _accept_join_requests(client, channel_id: int, limit: int | None) -> int:
+async def _accept_pending_users(client, channel_id: int, pending_users: list[int], limit: int | None = None) -> int:
 	accepted = 0
-	try:
-		async for request in client.get_chat_join_requests(channel_id):
-			if limit is not None and accepted >= limit:
-				break
+	for user_id in pending_users:
+		if limit is not None and accepted >= limit:
+			break
 
-			user = getattr(request, "user", None) or getattr(request, "from_user", None)
-			user_id = getattr(user, "id", None)
-			if user_id is None:
-				continue
+		try:
+			await client.approve_chat_join_request(channel_id, int(user_id))
+			accepted += 1
+			await remove_pending_user(channel_id, int(user_id))
+			logger.info("[PAUSE_QUEUE] user=%s channel=%s action=approve result=success", user_id, channel_id)
+		except Exception:
+			logger.warning("[PAUSE_QUEUE] user=%s channel=%s action=approve result=failed", user_id, channel_id)
+			continue
 
-			try:
-				await client.approve_chat_join_request(channel_id, int(user_id))
-				accepted += 1
-			except FloodWait as exc:
-				wait_for = int(getattr(exc, "value", 1) or 1)
-				await asyncio.sleep(wait_for)
-				try:
-					await client.approve_chat_join_request(channel_id, int(user_id))
-					accepted += 1
-				except Exception:
-					continue
-			except Exception:
-				continue
-	except Exception:
-		return accepted
+	remaining_users = await get_pending_users(channel_id)
+	if not remaining_users:
+		await clear_pending_channel(channel_id)
 
 	return accepted
-
-
-async def _ensure_channel_not_paused(message, user_id: int, channel_id: int, channel_name: str) -> bool:
-	status = await get_channel_status(int(user_id), int(channel_id))
-	if status == "paused":
-		await message.reply(f"{channel_name}: paused")
-		return False
-	return True
-
-
 @bot.on_message(filters.command("pause"))
 async def pause_command(client, message):
 	if not await enforce_access(client, message):
@@ -147,18 +129,15 @@ async def acceptall_command(client, message):
 		return
 	
 	user_id = int(user.id)
-	if not await _ensure_channel_not_paused(message, user_id, channel_id, channel_name):
-		logger.warning("[CONTROL] user=%s channel=%s action=acceptall result=paused", user_id, channel_id)
-		return
-	
-	accepted = await _accept_join_requests(client, channel_id, None)
+	pending_users = await get_pending_users(channel_id)
+	accepted = await _accept_pending_users(client, channel_id, pending_users, None)
 	if accepted <= 0:
-		logger.info("[CONTROL] user=%s channel=%s action=acceptall result=no_requests", user_id, channel_id)
-		await message.reply("No requests")
+		logger.info("[CONTROL] user=%s channel=%s action=acceptall result=no_pending_users", user_id, channel_id)
+		await message.reply("No pending users to accept")
 		return
 	
 	logger.info("[CONTROL] user=%s channel=%s action=acceptall result=success count=%s", user_id, channel_id, accepted)
-	await message.reply(f"{channel_name}: accepted {accepted}")
+	await message.reply(f"✅ Accepted {accepted} users")
 
 
 @bot.on_message(filters.command("accept"))
@@ -204,15 +183,12 @@ async def accept_command(client, message):
 		return
 	
 	user_id = int(user.id)
-	if not await _ensure_channel_not_paused(message, user_id, channel_id, channel_name):
-		logger.warning("[CONTROL] user=%s channel=%s action=accept result=paused limit=%s", user_id, channel_id, limit)
-		return
-	
-	accepted = await _accept_join_requests(client, channel_id, limit)
+	pending_users = await get_pending_users(channel_id)
+	accepted = await _accept_pending_users(client, channel_id, pending_users, limit)
 	if accepted <= 0:
-		logger.info("[CONTROL] user=%s channel=%s action=accept result=no_requests limit=%s", user_id, channel_id, limit)
-		await message.reply("No requests")
+		logger.info("[CONTROL] user=%s channel=%s action=accept result=no_pending_users limit=%s", user_id, channel_id, limit)
+		await message.reply("No pending users to accept")
 		return
 	
 	logger.info("[CONTROL] user=%s channel=%s action=accept result=success count=%s limit=%s", user_id, channel_id, accepted, limit)
-	await message.reply(f"{channel_name}: accepted {accepted}")
+	await message.reply(f"✅ Accepted {accepted} users (requested {limit})")
