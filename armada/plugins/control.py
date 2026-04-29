@@ -58,9 +58,9 @@ async def _accept_pending_users(client, channel_id: int, pending_users: list[int
 			await client.approve_chat_join_request(channel_id, int(user_id))
 			accepted += 1
 			await remove_pending_user(channel_id, int(user_id))
-			logger.info("[PAUSE_QUEUE] user=%s channel=%s action=approve result=success", user_id, channel_id)
+			logger.info(f"[PAUSE_QUEUE] user={user_id} channel={channel_id} action=approve result=success")
 		except Exception:
-			logger.warning("[PAUSE_QUEUE] user=%s channel=%s action=approve result=failed", user_id, channel_id)
+			logger.warning(f"[PAUSE_QUEUE] user={user_id} channel={channel_id} action=approve result=failed")
 			continue
 
 	remaining_users = await get_pending_users(channel_id)

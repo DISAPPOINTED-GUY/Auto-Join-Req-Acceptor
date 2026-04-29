@@ -1,6 +1,6 @@
-from datetime import datetime, timezone
+import time
 
-from armada.__init__ import pending_paused_collection
+from armada.__init__ import pending_paused_collection,logger
 
 
 _index_ready = False
@@ -17,16 +17,12 @@ async def _ensure_indexes() -> None:
 
 async def add_pending_user(channel_id: int, user_id: int):
 	await _ensure_indexes()
-	now = datetime.now(timezone.utc)
+	logger.info(f"[PAUSE_QUEUE] user={user_id} channel={channel_id} action=store")
 	await pending_paused_collection.update_one(
 		{"channel_id": int(channel_id)},
 		{
-			"$setOnInsert": {
-				"channel_id": int(channel_id),
-				"user_ids": [],
-			},
 			"$addToSet": {"user_ids": int(user_id)},
-			"$set": {"updated_at": now},
+			"$set": {"updated_at": time.time()},
 		},
 		upsert=True,
 	)
@@ -47,11 +43,14 @@ async def remove_pending_user(channel_id: int, user_id: int):
 	await _ensure_indexes()
 	await pending_paused_collection.update_one(
 		{"channel_id": int(channel_id)},
-		{
-			"$pull": {"user_ids": int(user_id)},
-			"$set": {"updated_at": datetime.now(timezone.utc)},
-		},
+		{"$pull": {"user_ids": int(user_id)}},
 	)
+	doc = await pending_paused_collection.find_one(
+		{"channel_id": int(channel_id)},
+		{"_id": 0, "user_ids": 1},
+	)
+	if not doc or not doc.get("user_ids"):
+		await pending_paused_collection.delete_one({"channel_id": int(channel_id)})
 
 
 async def clear_channel(channel_id: int):
