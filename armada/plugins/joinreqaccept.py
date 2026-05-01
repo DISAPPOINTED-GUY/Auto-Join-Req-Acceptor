@@ -147,26 +147,17 @@ async def join_request_handler(client, request):
 			return
 
 		if await should_send_dm(user_id, channel_id, window_seconds=45):
-			# Send `/start` UI to engage the user before acceptance DM
 			try:
-				await send_start_ui(client, user_id)
-			except Exception:
-				logger.warning("[JOIN_REQ] user=%s channel=%s action=send_start_ui result=failed", user_id, channel_id, exc_info=True)
-			try:
+				first_name = (getattr(from_user, "first_name", None) or "there").strip() or "there"
+				first_name = first_name.replace("[", "\\[").replace("]", "\\]").replace("(", "\\(").replace(")", "\\)")
+				channel_text = str(channel_name).replace("[", "\\[").replace("]", "\\]").replace("(", "\\(").replace(")", "\\)")
+				text = (
+					f"**👋 Hi [{first_name}](tg://user?id={user_id})**\n\n"
+					f"**✅ You were accepted into {channel_text}**\n\n"
+					" **⚡ Use /start to explore features.**"
+				)
 				keyboard = await _build_dm_keyboard(client)
-				text_lines = [
-					"**👋 Hi, I am Auto Join Request Acceptor Bot**",
-					f"**✅ You were accepted into {channel_name}**",
-				]
-				if channel_link:
-					text_lines.append(f"🔗 {channel_link}")
-				text_lines.append("**⚡ Use /start to explore features.**")
-				text = "\n\n".join(text_lines)
-				try:
-					await send_image(client, user_id, text=safe_caption(text), reply_markup=keyboard)
-				except Exception:
-					# fallback if helper fails unexpectedly
-					await client.send_message(user_id, text, reply_markup=keyboard)
+				await client.send_message(user_id, text, reply_markup=keyboard, parse_mode="markdown")
 				try:
 					await add_messaged_user(user_id)
 				except Exception:

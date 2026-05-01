@@ -1,6 +1,6 @@
 from armada.__init__ import InlineKeyboardButton, InlineKeyboardMarkup, async_user_state_collection, bot, filters, logger
 from armada.database.active_users import set_status as set_channel_status
-from armada.database.pending_paused import clear_channel as clear_pending_channel, get_pending_users, remove_pending_user
+from armada.database.pending_paused import clear_channel as clear_pending_channel, get_channel_notifications, get_pending_users, remove_pending_user
 from armada.database.user_channels import get_user_channels as get_user_channels_data
 from armada.utils.access_gate import enforce_access
 from armada.utils.channel_utils import can_control_channel, get_channel_name, resolve_channel
@@ -22,6 +22,22 @@ def _selection_text(action: str) -> str:
 		"pause": "⏸ Select a channel:",
 		"resume": "▶ Select a channel:",
 	}.get(action, "Select a channel:")
+
+
+def _display_channel_name(channel: dict, channel_id: int) -> str:
+	channel_title = str(channel.get("channel_title") or "").strip()
+	if channel_title:
+		return channel_title
+
+	channel_link = str(channel.get("channel_link") or "").strip()
+	if channel_link:
+		clean_link = channel_link.split("?", 1)[0].split("#", 1)[0].rstrip("/")
+		if "/" in clean_link:
+			last_part = clean_link.rsplit("/", 1)[-1].strip()
+			if last_part:
+				return last_part
+
+	return str(channel_id)
 
 
 async def _safe_update_message(client, message, text: str, reply_markup=None):
@@ -105,6 +121,8 @@ async def _get_normalized_user_channels(user_id: int) -> list[dict]:
 		channel_name = channel.get("channel_title")
 		if channel_name is not None:
 			channel_name = str(channel_name).strip() or None
+		if not channel_name:
+			channel_name = _display_channel_name(channel, channel_id)
 
 		channels.append({"channel_id": channel_id, "name": channel_name})
 
@@ -223,6 +241,39 @@ async def _process_accept_queue(client, channel_id: int, requested: int | None =
 		await clear_pending_channel(channel_id)
 
 	return accepted, failed, remaining
+
+
+async def _notifications_enabled_for_user(user_id: int) -> bool:
+	channels = await _get_normalized_user_channels(user_id)
+	if not channels:
+		return True
+
+	for channel in channels:
+		channel_id = int(channel.get("channel_id", 0))
+		if not await get_channel_notifications(channel_id):
+			return False
+
+	return True
+
+
+@bot.on_message(filters.command("notifications"))
+async def notifications_command(client, message):
+	if not await enforce_access(client, message):
+		return
+
+	user = getattr(message, "from_user", None)
+	if not user:
+		return
+
+	if not await _notifications_enabled_for_user(int(user.id)):
+		keyboard = InlineKeyboardMarkup([[InlineKeyboardButton("🔔 Turn On Notifications", callback_data="notif_on")]])
+		await message.reply(
+			"**🔕 Notifications are currently disabled.**\n\nEnable them to receive join request alerts.",
+			reply_markup=keyboard,
+		)
+		return
+
+	await message.reply("**🔔 Notifications are currently enabled.**")
 
 
 @bot.on_callback_query(filters.regex(r"^(?:nav_)?(accept|acceptall|pause|resume):-?\d+$"))

@@ -10,6 +10,7 @@ from armada.database.system import increment_total_accepted
 from armada.utils.channel_logger import check_and_log_milestone
 from armada.utils.formatters import format_global_stats, format_user_stats
 from armada.database.users import update_last_active
+from armada.database.user_channels import get_user_channels
 from armada.resources.texts.others import *
 from armada.utils.channel_utils import resolve_owner_id
 from pyrogram.errors import MessageNotModified
@@ -286,7 +287,7 @@ async def paused_ping_user_callback(client, callback_query):
         # Check 2: Are notifications enabled for this channel?
         if not await get_channel_notifications(channel_id):
             logger.warning("[PAUSE_PING] user=%s channel=%s check=notifications result=disabled", target_user_id, channel_id)
-            await callback_query.answer("⚠️ Unable to notify admin. Please wait.", show_alert=True)
+            await callback_query.answer()
             return
 
         # Check 3: Is user on cooldown (already pinged recently)?
@@ -454,6 +455,17 @@ async def paused_admin_disable_callback(client, callback_query):
     except Exception:
         pass
 
+    try:
+        chat = getattr(callback_query.message, "chat", None)
+        chat_id = getattr(chat, "id", None)
+        if chat_id is not None:
+            await client.send_message(
+                int(chat_id),
+                "🔕 Notifications disabled.\n\nYou can re-enable them anytime using /notifications",
+            )
+    except Exception:
+        pass
+
     # Notify pending users
     try:
         pending = await get_pending_users(channel_id)
@@ -464,5 +476,39 @@ async def paused_admin_disable_callback(client, callback_query):
                 pass
     except Exception:
         pass
+
+    await callback_query.answer()
+
+
+@bot.on_callback_query(filters.regex(r"^notif_on$"))
+async def notif_on_callback(client, callback_query):
+    if not await enforce_access(client, callback_query):
+        return
+
+    user = getattr(callback_query, "from_user", None)
+    if not user:
+        await callback_query.answer()
+        return
+
+    try:
+        channels = await get_user_channels(int(user.id))
+        for channel in channels or []:
+            channel_id = channel.get("channel_id")
+            if channel_id is None:
+                continue
+            await set_paused_notifications(int(channel_id), True)
+    except Exception:
+        logger.warning("[NOTIF_ON] failed for user=%s", int(user.id), exc_info=True)
+
+    try:
+        await callback_query.message.edit_text("🔔 Notifications enabled successfully.\n\nYou will now receive join request alerts.")
+    except Exception:
+        try:
+            chat = getattr(callback_query.message, "chat", None)
+            chat_id = getattr(chat, "id", None)
+            if chat_id is not None:
+                await client.send_message(int(chat_id), "🔔 Notifications enabled successfully.\n\nYou will now receive join request alerts.")
+        except Exception:
+            pass
 
     await callback_query.answer()
