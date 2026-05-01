@@ -1,5 +1,5 @@
 from armada.utils.channel_utils import is_bot_admin
-from armada.resources.others import  *
+from armada.resources.texts.others import  *
 
 
 async def ensure_bot_admin(client, channel_id, message=None, notify_user: bool = True) -> bool:
