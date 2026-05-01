@@ -7,7 +7,7 @@ def safe_caption(text: str) -> str:
 	Convert and validate caption text for Pyrogram photo/media sending.
 	
 	Handles:
-	- **text** (Markdown bold) → <b>text</b> (HTML bold)
+	- **text** (Markdown bold) → **text** (HTML bold)
 	- Ensures all HTML tags are properly closed
 	- Removes any invalid formatting that could cause Pyrogram warnings
 	
@@ -20,17 +20,17 @@ def safe_caption(text: str) -> str:
 	if not text:
 		return text
 	
-	# Convert **text** (Markdown bold) to <b>text</b> (HTML bold)
-	text = re.sub(r'\*\*([^*]+)\*\*', r'<b>\1</b>', text)
+	# Convert **text** (Markdown bold) to **text** (HTML bold)
+	text = re.sub(r'\*\*([^*]+)\*\*', r'**\1**', text)
 	
 	# Ensure no unclosed tags by validating basic HTML structure
 	# Count opening and closing tags
-	open_b_tags = text.count('<b>')
-	close_b_tags = text.count('</b>')
+	open_b_tags = text.count('**')
+	close_b_tags = text.count('**')
 	
 	# If mismatch, try to balance (close missing tags at end)
 	if open_b_tags > close_b_tags:
-		text = text + '</b>' * (open_b_tags - close_b_tags)
+		text = text + '**' * (open_b_tags - close_b_tags)
 	
 	return text
 

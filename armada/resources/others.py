@@ -10,7 +10,7 @@ ACCESS_DENIED_TEXT = (
 
 GLOBAL_STATS_HEADER = "⚙️ ARMADA INTERFACE\n\n"
 PERSONAL_STATS_HEADER = "👑 CONTROL PANEL\n\n"
-START_TEXT = "<b>👋 Hi, I am Auto Join Request Acceptor Bot</b>\n\nI will accept Join Requests for your group/channel automatically ✅"
+START_TEXT = "**👋 Hi, I am Auto Join Request Acceptor Bot**\n\nI will accept Join Requests for your group/channel automatically ✅"
 
 BOT_ADMIN_REQUIRED_TEXT = (
 	"Access blocked: bot needs admin rights in this channel to continue."

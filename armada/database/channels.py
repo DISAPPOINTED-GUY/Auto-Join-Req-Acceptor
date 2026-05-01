@@ -166,6 +166,16 @@ async def update_channel_milestone_snapshot(
 	)
 
 
+async def set_channel_notifications(channel_id: int, enabled: bool) -> None:
+    """Enable or disable admin notifications for a channel."""
+    await _ensure_indexes()
+    await channels_collection.update_one(
+        {"channel_id": int(channel_id)},
+        {"$set": {"channel_notifications": bool(enabled), "updated_at": datetime.now(timezone.utc)}},
+        upsert=False,
+    )
+
+
 async def increment_channel_accept_count(channel_id: int) -> int:
 	await _ensure_indexes()
 	result = await channels_collection.find_one_and_update(

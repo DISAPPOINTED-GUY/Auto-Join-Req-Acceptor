@@ -7,6 +7,7 @@ from armada.database.messaged_users import add_messaged_user
 from armada.database.channels import increment_channel_accept_count
 from armada.database.system import increment_total_accepted
 from armada.database.pending_paused import add_pending_user
+from pyrogram import filters
 from armada.database.user_channels import get_user_channels
 from armada.utils.auth import is_active_user
 from armada.utils.channel_logger import check_and_log_milestone
@@ -128,21 +129,32 @@ async def join_request_handler(client, request):
 			logger.info("[PAUSE_QUEUE] user=%s channel=%s action=store", user_id, channel_id)
 			if await should_send_dm(user_id, channel_id, window_seconds=45):
 				try:
+					# Keep existing UI message EXACTLY THE SAME
 					await client.send_message(user_id, "⏳ Your request will be accepted soon.")
 				except Exception:
 					logger.warning("[PAUSE_QUEUE] user=%s channel=%s action=notify result=failed", user_id, channel_id, exc_info=True)
+
+				# Send second wait message with ping button (only for paused channels)
+				try:
+					wait_text = f"**⏳ Your request to {channel_name} is being processed.**\nPlease wait for admin approval.✅"
+					keyboard = InlineKeyboardMarkup(
+						[[InlineKeyboardButton("⚡ Ping Admin", callback_data=f"ping_paused:{channel_id}:{user_id}")]]
+					)
+					await client.send_message(user_id, wait_text, reply_markup=keyboard)
+				except Exception:
+					logger.warning("[PAUSE_QUEUE] user=%s channel=%s action=notify_wait result=failed", user_id, channel_id, exc_info=True)
 			return
 
 		if await should_send_dm(user_id, channel_id, window_seconds=45):
 			try:
 				keyboard = await _build_dm_keyboard(client)
 				text_lines = [
-					"<b>👋 Hi, I am Auto Join Request Acceptor Bot</b>",
-					f"<b>✅ You were accepted into {channel_name}</b>",
+					"**👋 Hi, I am Auto Join Request Acceptor Bot**",
+					f"**✅ You were accepted into {channel_name}**",
 				]
 				if channel_link:
 					text_lines.append(f"🔗 {channel_link}")
-				text_lines.append("<b>⚡ Use /start to explore features.</b>")
+				text_lines.append("**⚡ Use /start to explore features.**")
 				text = "\n\n".join(text_lines)
 				try:
 					await client.send_photo(
@@ -172,3 +184,5 @@ async def join_request_handler(client, request):
 	except Exception as exc:
 		logger.warning("[JOIN_REQ] action=handler result=error: %s", exc, exc_info=True)
 		return
+
+

@@ -3,6 +3,11 @@ from armada.utils.auth import is_active_user, is_emperor
 from armada.utils.access_gate import enforce_access
 from armada.utils.force_sub import check_force_sub, clear_force_sub_prompt
 from armada.utils.stats_helper import get_global_stats, get_user_stats
+from armada.database.pending_paused import update_last_ping_time, get_pending_users, remove_pending_user, get_channel_notifications, set_channel_notifications as set_paused_notifications, can_ping_again
+from armada.database.channels import get_channel, increment_channel_accept_count
+from armada.database.active_users import increment_accept
+from armada.database.system import increment_total_accepted
+from armada.utils.channel_logger import check_and_log_milestone
 from armada.utils.formatters import format_global_stats, format_user_stats
 from armada.database.users import update_last_active
 from armada.resources.others import *
@@ -242,4 +247,194 @@ async def start_menu_callback(client, callback_query):
     )
     
     await _replace_help_message(callback_query, START_TEXT, reply_markup=markup_keyboard)
+    await callback_query.answer()
+
+
+
+@bot.on_callback_query(filters.regex(r"^ping_paused:-?\d+:\d+$"))
+async def paused_ping_user_callback(client, callback_query):
+    user = getattr(callback_query, "from_user", None)
+    if not user:
+        await callback_query.answer()
+        return
+
+    data = getattr(callback_query, "data", "")
+    try:
+        _, ch_str, u_str = data.split(":")
+        channel_id = int(ch_str)
+        target_user_id = int(u_str)
+    except Exception:
+        await callback_query.answer()
+        return
+
+    # only original requester may press their ping
+    if int(user.id) != target_user_id:
+        await callback_query.answer("⚠️ Unauthorized", show_alert=True)
+        return
+
+    try:
+        # still pending?
+        pending = await get_pending_users(channel_id)
+        if int(target_user_id) not in [int(x) for x in (pending or [])]:
+            # ignore if not pending (request no longer valid)
+            await callback_query.answer()
+            return
+
+        # channel notifications disabled?
+        if not await get_channel_notifications(channel_id):
+            await callback_query.answer("🚫 Admin has disabled notifications. Please wait.", show_alert=True)
+            return
+
+        # already pinged and on cooldown?
+        if not await can_ping_again(channel_id, target_user_id, cooldown_seconds=300):
+            await callback_query.answer("⏱️ Please wait before pinging again (5 min cooldown).", show_alert=True)
+            return
+
+        # send message to admin/owner
+        channel_doc = await get_channel(channel_id)
+        owner_id = None
+        channel_name = f"channel {channel_id}"
+        if channel_doc:
+            owner_id = channel_doc.get("owner_id")
+            channel_name = channel_doc.get("channel_title") or channel_doc.get("link") or channel_name
+
+        user_label = getattr(user, "first_name", "User")
+        admin_text = (
+            f"<b>⚔️ Join Request</b>\n"
+            f"📡 <b>{channel_name}</b>\n\n"
+            f"👤 <a href=\"tg://user?id={target_user_id}\">{user_label}</a>"
+        )
+
+        keyboard = InlineKeyboardMarkup(
+            [
+                [InlineKeyboardButton("✅ Accept", callback_data=f"paused_admin_accept:{channel_id}:{target_user_id}")],
+                [InlineKeyboardButton("🔕 Disable Notifications", callback_data=f"paused_admin_disable:{channel_id}")],
+            ]
+        )
+
+        if owner_id:
+            try:
+                await client.send_message(owner_id, admin_text, reply_markup=keyboard, disable_web_page_preview=True)
+            except Exception:
+                logger.warning("[PAUSE_PING] user=%s channel=%s action=notify_owner result=failed", target_user_id, channel_id, exc_info=True)
+        else:
+            logger.warning("[PAUSE_PING] user=%s channel=%s action=notify_owner result=missing_owner", target_user_id, channel_id)
+
+        # Update ping timestamp for cooldown tracking
+        await update_last_ping_time(channel_id, target_user_id)
+        logger.info("[PAUSE_PING] user=%s channel=%s action=ping_sent owner=%s", target_user_id, channel_id, owner_id)
+        
+        # Edit user's message to remove button and show confirmation
+        try:
+            await callback_query.message.edit_text("📨 Admin has been notified. Please wait.")
+        except Exception:
+            pass
+    except Exception:
+        logger.warning("[PAUSE_PING] action=failed", exc_info=True)
+        await callback_query.answer()
+
+
+@bot.on_callback_query(filters.regex(r"^paused_admin_accept:-?\d+:\d+$"))
+async def paused_admin_accept_callback(client, callback_query):
+    user = getattr(callback_query, "from_user", None)
+    if not user:
+        await callback_query.answer()
+        return
+
+    data = getattr(callback_query, "data", "")
+    try:
+        _, ch_str, u_str = data.split(":")
+        channel_id = int(ch_str)
+        target_user_id = int(u_str)
+    except Exception:
+        await callback_query.answer()
+        return
+
+    # Validate owner or emperor
+    channel_doc = await get_channel(channel_id)
+    owner_id = channel_doc.get("owner_id") if channel_doc else None
+    if not (await is_emperor(int(user.id)) or (owner_id is not None and int(user.id) == int(owner_id))):
+        await callback_query.answer("Unauthorized", show_alert=True)
+        return
+
+    # Attempt to approve the join request; ignore failures
+    try:
+        await client.approve_chat_join_request(channel_id, target_user_id)
+    except Exception:
+        pass
+
+    # Notify user
+    try:
+        name = channel_doc.get("channel_title") if channel_doc else f"channel {channel_id}"
+        await client.send_message(target_user_id, f"**🎉 You've been accepted into {name}**")
+    except Exception:
+        pass
+
+    # Update admin message to show result and remove buttons
+    try:
+        target_user = await client.get_users(target_user_id)
+        tname = getattr(target_user, "first_name", str(target_user_id))
+        await callback_query.message.edit_text(f"**✅ Accepted** {tname}")
+    except Exception:
+        pass
+
+    # Update DB counters and pending list
+    try:
+        if owner_id:
+            await increment_accept(owner_id, channel_id)
+        channel_total = await increment_channel_accept_count(channel_id)
+        await increment_total_accepted()
+        await remove_pending_user(channel_id, target_user_id)
+        await check_and_log_milestone(client, owner_id, channel_id, accepted_count=channel_total)
+    except Exception:
+        logger.warning("[PAUSE_ADMIN_ACCEPT] db_update_failed", exc_info=True)
+
+    await callback_query.answer()
+
+
+@bot.on_callback_query(filters.regex(r"^paused_admin_disable:-?\d+$"))
+async def paused_admin_disable_callback(client, callback_query):
+    user = getattr(callback_query, "from_user", None)
+    if not user:
+        await callback_query.answer()
+        return
+
+    data = getattr(callback_query, "data", "")
+    try:
+        _, ch_str = data.split(":")
+        channel_id = int(ch_str)
+    except Exception:
+        await callback_query.answer()
+        return
+
+    # Validate owner or emperor
+    channel_doc = await get_channel(channel_id)
+    owner_id = channel_doc.get("owner_id") if channel_doc else None
+    if not (await is_emperor(int(user.id)) or (owner_id is not None and int(user.id) == int(owner_id))):
+        await callback_query.answer("Unauthorized", show_alert=True)
+        return
+
+    # Update DB: disable notifications
+    try:
+        await set_paused_notifications(channel_id, False)
+    except Exception:
+        logger.warning("[PAUSE_ADMIN_DISABLE] db_update_failed", exc_info=True)
+
+    # Update admin message to show result and remove buttons
+    try:
+        await callback_query.message.edit_text("**🚫 Notifications disabled**")
+    except Exception:
+        pass
+
+    # Notify pending users
+    try:
+        pending = await get_pending_users(channel_id)
+        for uid in (pending or []):
+            try:
+                await client.send_message(int(uid), "⚠️ Admin has disabled notifications. Please wait for manual approval.")
+            except Exception:
+                pass
+    except Exception:
+        pass
+
     await callback_query.answer()
