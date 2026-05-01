@@ -1,4 +1,9 @@
-from armada.__init__ import *
+from armada.__init__ import bot, logger
+from armada.__loader__ import load_modules
+
+imported_modules = load_modules()
+logger.info(f"All plugins, resources, and utils have been imported successfully. Imported plugins: {imported_modules}")
+
 try:
     bot.run()
 except Exception as e:

@@ -1,7 +1,6 @@
 import os
 import logging
 import asyncio
-import importlib
 
 from pyrogram import Client, filters
 from pyrogram.types import InlineKeyboardMarkup, InlineKeyboardButton
@@ -79,36 +78,6 @@ try:
 
     # Pyrogram Client
     bot = Client("armada", bot_token=BOTTOKEN, api_id=API_ID, api_hash=API_HASH)
-
-    imported_plugins = []
-
-    # Dynamically import all .py files in 'plugins', 'resources', and 'utils'
-    def import_modules_from_dir(directory: str, package: str):
-        dir_path = os.path.join(os.path.dirname(__file__), directory)
-        if not os.path.isdir(dir_path):
-            logger.warning(f"Directory not found: {dir_path}")
-            return
-        for filename in os.listdir(dir_path):
-            if filename.endswith(".py") and filename != "__init__.py":
-                module_name = filename[:-3]
-                full_module = f"{package}.{module_name}"
-                try:
-                    logger.info(f"Importing {full_module} ...")
-                    importlib.import_module(full_module)
-                    imported_plugins.append(full_module)
-                    logger.info(f"Successfully imported {full_module}")
-                except Exception as e:
-                    logger.error(f"Failed to import {full_module}: {e}", exc_info=True)
-
-    # Import all plugins, resources, and utils
-    import_modules_from_dir("resources", "armada.resources")
-    import_modules_from_dir("database", "armada.database")
-    import_modules_from_dir("utils", "armada.utils")
-    import_modules_from_dir("plugins", "armada.plugins")
-
-    
-
-    logger.info(f"All plugins, resources, and utils have been imported successfully. Imported plugins: {imported_plugins}")
 
 except Exception as e:
     logger.critical(f"Fatal error during bot initialization: {e}", exc_info=True)
