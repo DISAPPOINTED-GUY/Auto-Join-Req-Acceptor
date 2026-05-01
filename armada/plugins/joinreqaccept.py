@@ -117,7 +117,9 @@ async def join_request_handler(client, request):
 
 		# Ensure the channel is mapped before incrementing counters.
 		if channel_entry is None and link:
-			await add_channel(owner_id, channel_id, link)
+			# Try to provide channel title when adding to active_users mapping
+			chat_title = getattr(chat, "title", None)
+			await add_channel(owner_id, channel_id, link, channel_title=chat_title)
 			channel_entry = {"status": "active"}
 
 		if channel_entry is None:
@@ -137,11 +139,14 @@ async def join_request_handler(client, request):
 
 				# STEP 2: Send second wait message with ping button (only for paused channels)
 				try:
-					wait_text = f"**⏳ Your request to {channel_name} is being processed.**\nPlease wait for admin approval.✅"
+					wait_text = (
+						f"⏳ Your request to <b>{channel_name}</b> is being processed.\n"
+						"Please wait till admin accepts you."
+					)
 					keyboard = InlineKeyboardMarkup(
 						[[InlineKeyboardButton("⚡ Ping Admin", callback_data=f"ping_paused:{channel_id}:{user_id}")]]
 					)
-					await client.send_message(user_id, wait_text, reply_markup=keyboard)
+					await client.send_message(user_id, wait_text, reply_markup=keyboard, disable_web_page_preview=True)
 				except Exception:
 					logger.warning("[PAUSE_QUEUE] user=%s channel=%s action=notify_wait result=failed", user_id, channel_id, exc_info=True)
 			return

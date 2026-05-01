@@ -63,7 +63,7 @@ async def channel_add_handler(client, update):
 			return
 
 		if await is_active_user(owner_id):
-			await add_channel(owner_id, channel_id, channel_link)
+			await add_channel(owner_id, channel_id, channel_link, channel_title=channel_title, channel_username=channel_username)
 			await log_channel_initial(
 				client,
 				channel_id,

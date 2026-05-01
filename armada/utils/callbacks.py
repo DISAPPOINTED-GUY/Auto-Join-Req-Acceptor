@@ -13,6 +13,7 @@ from armada.database.users import update_last_active
 from armada.resources.texts.others import *
 from armada.utils.channel_utils import resolve_owner_id
 from pyrogram.errors import MessageNotModified
+from armada.database.user_channels import get_user_channels
 
 
 
@@ -80,6 +81,73 @@ async def _safe_send_message(client, user_id: int, text: str):
 
 async def _ensure_active_user(client, callback_query) -> bool:
     return await enforce_access(client, callback_query)
+
+
+async def generate_channel_selection(user_id: int, action: str, page: int = 1):
+    """Generate paginated InlineKeyboardMarkup and message text for user's channels.
+
+    - `action` is the base action name used in callbacks (e.g. 'acceptall', 'pause', 'resume').
+    - Navigation callback data will be `nav_{action}:{page_number}`.
+
+    Returns: (text:str, reply_markup:InlineKeyboardMarkup)
+    """
+    per_page = 5
+    try:
+        channels = await get_user_channels(int(user_id)) or []
+    except Exception:
+        channels = []
+
+    if not channels:
+        text = "⚠️ No channels found.\n➕ Add me to a group/channel to begin."
+        keyboard = InlineKeyboardMarkup(
+            [
+                [InlineKeyboardButton("➕ Add Me To Channel", url="https://t.me/Auto_Accept_Join_Requestsss_Bot?startchannel=Cyberlegends_Network&admin=invite_users+manage_chat")],
+                [InlineKeyboardButton("➕ Add Me To Group", url="https://t.me/Auto_Accept_Join_Requestsss_Bot?startgroup=Cyberlegends_Network&admin=invite_users+manage_chat")],
+            ]
+        )
+        return text, keyboard
+
+    total = len(channels)
+    max_page = (total + per_page - 1) // per_page
+    page = max(1, min(page, max_page))
+    start = (page - 1) * per_page
+    end = start + per_page
+
+    buttons = []
+    # Channels are stored as dicts with 'channel_id' and possibly 'channel_link'
+    for ch in channels[start:end]:
+        ch_id = int(ch.get("channel_id") or ch.get("channel_id", 0))
+        # Prefer channel title from channels collection (single source of truth)
+        title = None
+        try:
+            ch_doc = await get_channel(ch_id)
+            if ch_doc:
+                title = ch_doc.get("channel_title")
+        except Exception:
+            title = None
+
+        # Fallback to active_users stored name
+        if not title:
+            title = ch.get("channel_name") or ch.get("channel_link")
+
+        if not title:
+            title = str(ch_id)
+
+        label = f"📢 {title}"
+        buttons.append([InlineKeyboardButton(label, callback_data=f"{action}:{ch_id}")])
+
+    # Navigation
+    nav_row = []
+    if page > 1:
+        nav_row.append(InlineKeyboardButton("⬅ Prev", callback_data=f"nav_{action}:{page-1}"))
+    if end < total:
+        nav_row.append(InlineKeyboardButton("Next ➡", callback_data=f"nav_{action}:{page+1}"))
+    if nav_row:
+        buttons.append(nav_row)
+
+    keyboard = InlineKeyboardMarkup(buttons)
+    text = "📡 Select a channel:"
+    return text, keyboard
 
 
 @bot.on_callback_query(filters.regex("^verify_force_sub$"))

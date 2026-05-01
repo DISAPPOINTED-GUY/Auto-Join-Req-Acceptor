@@ -1,6 +1,7 @@
 import time
 
 from armada.__init__ import pending_paused_collection, logger
+from typing import Optional
 
 
 _index_ready = False
@@ -15,10 +16,24 @@ async def _ensure_indexes() -> None:
 	_index_ready = True
 
 
+async def _cleanup_if_empty(channel_id: int) -> bool:
+	"""Delete an empty channel document and return True when cleanup happened."""
+	doc = await pending_paused_collection.find_one(
+		{"channel_id": int(channel_id)},
+		{"_id": 0, "user_ids": 1},
+	)
+	if doc and doc.get("user_ids"):
+		return False
+
+	await pending_paused_collection.delete_one({"channel_id": int(channel_id)})
+	logger.info("[DB] cleanup channel %s (empty)", channel_id)
+	return True
+
+
 async def add_pending_user(channel_id: int, user_id: int):
 	"""Add a user to pending queue with creation timestamp."""
 	await _ensure_indexes()
-	logger.info(f"[PAUSE_QUEUE] user={user_id} channel={channel_id} action=store")
+	logger.info("[DB] add user %s → channel %s", user_id, channel_id)
 	now = time.time()
 	await pending_paused_collection.update_one(
 		{"channel_id": int(channel_id)},
@@ -139,6 +154,8 @@ async def set_channel_notifications(channel_id: int, enabled: bool) -> None:
 async def remove_pending_user(channel_id: int, user_id: int):
 	"""Remove a user from pending queue."""
 	await _ensure_indexes()
+	logger.info("[DB] remove user %s → channel %s", user_id, channel_id)
+	# $pull is idempotent; if the user is already gone, the update is safely ignored.
 	await pending_paused_collection.update_one(
 		{"channel_id": int(channel_id)},
 		{
@@ -146,15 +163,57 @@ async def remove_pending_user(channel_id: int, user_id: int):
 			"$unset": {f"users.{user_id}": 1},
 		},
 	)
-	doc = await pending_paused_collection.find_one(
-		{"channel_id": int(channel_id)},
-		{"_id": 0, "user_ids": 1},
-	)
-	if not doc or not doc.get("user_ids"):
-		await pending_paused_collection.delete_one({"channel_id": int(channel_id)})
+	await _cleanup_if_empty(channel_id)
 
 
 async def clear_channel(channel_id: int):
 	"""Clear all pending users for a channel."""
 	await _ensure_indexes()
 	await pending_paused_collection.delete_one({"channel_id": int(channel_id)})
+
+
+async def get_pending_count(channel_id: int, client: Optional[object] = None) -> dict:
+	"""Return counts for pending users for a channel.
+
+	Returns a dict: {"total": int, "paused": int, "live": int}
+
+	If `client` (Pyrogram client) is provided, attempts to fetch live pending
+	join requests via `client.get_chat_join_requests(channel_id)`. Failures
+	are handled gracefully and treated as zero live requests.
+	"""
+	await _ensure_indexes()
+
+	# Count paused users stored in DB
+	doc = await pending_paused_collection.find_one({"channel_id": int(channel_id)}, {"_id": 0, "user_ids": 1})
+	paused = 0
+	if doc and doc.get("user_ids"):
+		try:
+			paused = len(doc.get("user_ids") or [])
+		except Exception:
+			paused = 0
+
+	# Count live pending requests if client provided
+	live = 0
+	if client is not None:
+		try:
+			reqs = await client.get_chat_join_requests(int(channel_id))
+			if hasattr(reqs, "requests"):
+				live = len(getattr(reqs, "requests") or [])
+			elif isinstance(reqs, (list, tuple)):
+				live = len(reqs)
+			else:
+				# Fallback: attempt to iterate
+				try:
+					live = sum(1 for _ in reqs)
+				except Exception:
+					live = 0
+		except Exception:
+			live = 0
+
+	total = int((paused or 0) + (live or 0))
+	try:
+		logger.info("[PENDING] channel=%s paused=%s live=%s total=%s", channel_id, paused, live, total)
+	except Exception:
+		pass
+
+	return {"total": total, "paused": paused, "live": live}

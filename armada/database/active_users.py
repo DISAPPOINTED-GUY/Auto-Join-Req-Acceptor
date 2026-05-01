@@ -25,12 +25,13 @@ async def _ensure_user_doc(user_id: int) -> None:
 	)
 
 
-async def add_channel(user_id: int, channel_id: int, link: str) -> None:
+async def add_channel(user_id: int, channel_id: int, link: str, channel_title: str | None = None, channel_username: str | None = None) -> None:
 	await _ensure_user_doc(user_id)
 	now = datetime.now(timezone.utc)
 	channel = {
 		"channel_id": int(channel_id),
 		"channel_link": str(link),
+		"channel_name": str(channel_title) if channel_title else None,
 		"accepted_count": 0,
 		"accepted_today": 0,
 		"status": "active",
@@ -72,6 +73,14 @@ async def increment_accept(user_id: int, channel_id: int) -> None:
 		},
 		upsert=False,
 	)
+	# Record detailed accept event for accurate "accepted today" computations
+	try:
+		from armada.database.acceptance_events import record_accept
+
+		await record_accept(channel_id, user_id)
+	except Exception:
+		# don't block main flow on logging failures
+		pass
 
 
 async def set_status(user_id: int, channel_id: int, status: str) -> None:
@@ -125,4 +134,17 @@ async def remove_user_if_no_channels(user_id: int) -> None:
 
 	if not doc.get("channels"):
 		await active_users_collection.delete_one({"user_id": int(user_id)})
+
+
+async def set_channel_name(user_id: int, channel_id: int, channel_name: str) -> None:
+	"""Update stored channel_name for a user's channel mapping."""
+	await _ensure_user_doc(user_id)
+	try:
+		await active_users_collection.update_one(
+			{"user_id": int(user_id), "channels.channel_id": int(channel_id)},
+			{"$set": {"channels.$.channel_name": str(channel_name)}},
+			upsert=False,
+		)
+	except Exception:
+		pass
 
