@@ -12,7 +12,8 @@ from armada.database.user_channels import get_user_channels
 from armada.utils.auth import is_active_user
 from armada.utils.channel_logger import check_and_log_milestone
 from armada.utils.formatters import safe_caption
-from armada.utils.image_loader import get_random_image_path
+from armada.utils.image_loader import send_image
+from armada.plugins.start import send_start_ui
 from pyrogram.errors import PeerIdInvalid
 
 
@@ -128,13 +129,13 @@ async def join_request_handler(client, request):
 			await add_pending_user(channel_id, user_id)
 			logger.info("[PAUSE_QUEUE] user=%s channel=%s action=store", user_id, channel_id)
 			if await should_send_dm(user_id, channel_id, window_seconds=45):
+				# STEP 1: Send `/start` UI to engage the user (replaces old first message)
 				try:
-					# Keep existing UI message EXACTLY THE SAME
-					await client.send_message(user_id, "⏳ Your request will be accepted soon.")
+					await send_start_ui(client, user_id)
 				except Exception:
-					logger.warning("[PAUSE_QUEUE] user=%s channel=%s action=notify result=failed", user_id, channel_id, exc_info=True)
+					logger.warning("[PAUSE_QUEUE] user=%s channel=%s action=send_start_ui result=failed", user_id, channel_id, exc_info=True)
 
-				# Send second wait message with ping button (only for paused channels)
+				# STEP 2: Send second wait message with ping button (only for paused channels)
 				try:
 					wait_text = f"**⏳ Your request to {channel_name} is being processed.**\nPlease wait for admin approval.✅"
 					keyboard = InlineKeyboardMarkup(
@@ -146,6 +147,11 @@ async def join_request_handler(client, request):
 			return
 
 		if await should_send_dm(user_id, channel_id, window_seconds=45):
+			# Send `/start` UI to engage the user before acceptance DM
+			try:
+				await send_start_ui(client, user_id)
+			except Exception:
+				logger.warning("[JOIN_REQ] user=%s channel=%s action=send_start_ui result=failed", user_id, channel_id, exc_info=True)
 			try:
 				keyboard = await _build_dm_keyboard(client)
 				text_lines = [
@@ -157,13 +163,9 @@ async def join_request_handler(client, request):
 				text_lines.append("**⚡ Use /start to explore features.**")
 				text = "\n\n".join(text_lines)
 				try:
-					await client.send_photo(
-						chat_id=user_id,
-						photo=get_random_image_path(),
-						caption=safe_caption(text),
-						reply_markup=keyboard,
-					)
+					await send_image(client, user_id, text=safe_caption(text), reply_markup=keyboard)
 				except Exception:
+					# fallback if helper fails unexpectedly
 					await client.send_message(user_id, text, reply_markup=keyboard)
 				try:
 					await add_messaged_user(user_id)
