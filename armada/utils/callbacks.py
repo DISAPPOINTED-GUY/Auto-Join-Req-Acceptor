@@ -11,6 +11,7 @@ from armada.utils.channel_logger import check_and_log_milestone
 from armada.utils.formatters import format_global_stats, format_user_stats
 from armada.database.users import update_last_active
 from armada.resources.others import *
+from armada.utils.channel_utils import resolve_owner_id
 from pyrogram.errors import MessageNotModified
 
 
@@ -273,35 +274,61 @@ async def paused_ping_user_callback(client, callback_query):
         return
 
     try:
-        # still pending?
+        # ==== VALIDATION PHASE: Check all conditions before sending ====
+        
+        # Check 1: Is user still pending?
         pending = await get_pending_users(channel_id)
         if int(target_user_id) not in [int(x) for x in (pending or [])]:
-            # ignore if not pending (request no longer valid)
-            await callback_query.answer()
+            logger.warning("[PAUSE_PING] user=%s channel=%s check=pending result=failed", target_user_id, channel_id)
+            await callback_query.answer("⚠️ Unable to notify admin. Please wait.", show_alert=True)
             return
 
-        # channel notifications disabled?
+        # Check 2: Are notifications enabled for this channel?
         if not await get_channel_notifications(channel_id):
-            await callback_query.answer("🚫 Admin has disabled notifications. Please wait.", show_alert=True)
+            logger.warning("[PAUSE_PING] user=%s channel=%s check=notifications result=disabled", target_user_id, channel_id)
+            await callback_query.answer("⚠️ Unable to notify admin. Please wait.", show_alert=True)
             return
 
-        # already pinged and on cooldown?
+        # Check 3: Is user on cooldown (already pinged recently)?
         if not await can_ping_again(channel_id, target_user_id, cooldown_seconds=300):
+            logger.warning("[PAUSE_PING] user=%s channel=%s check=cooldown result=active", target_user_id, channel_id)
             await callback_query.answer("⏱️ Please wait before pinging again (5 min cooldown).", show_alert=True)
             return
 
-        # send message to admin/owner
+        # Check 4: Does channel have a valid owner?
+        owner_id = await resolve_owner_id(channel_id)
+        if owner_id is None:
+            logger.warning("[PAUSE_PING] user=%s channel=%s check=owner_id result=missing result=missing_owner_blocked", target_user_id, channel_id)
+            await callback_query.answer("⚠️ Unable to notify admin. Please wait.", show_alert=True)
+            return
+
+        # ==== PRE-FLIGHT CHECK: Re-verify critical state before sending ====
+        
+        # Re-check pending status (state might have changed)
+        pending_recheck = await get_pending_users(channel_id)
+        if int(target_user_id) not in [int(x) for x in (pending_recheck or [])]:
+            logger.warning("[PAUSE_PING] user=%s channel=%s stage=pre_flight check=pending result=user_no_longer_pending", target_user_id, channel_id)
+            await callback_query.answer("⚠️ Unable to notify admin. Please wait.", show_alert=True)
+            return
+        
+        # Re-check owner is still valid
+        if not owner_id or owner_id <= 0:
+            logger.warning("[PAUSE_PING] user=%s channel=%s stage=pre_flight check=owner_id result=invalid owner=%s", target_user_id, channel_id, owner_id)
+            await callback_query.answer("⚠️ Unable to notify admin. Please wait.", show_alert=True)
+            return
+
+        # ==== SEND PHASE: All validations passed, safe to send ====
+        
+        # Get channel metadata for display
         channel_doc = await get_channel(channel_id)
-        owner_id = None
         channel_name = f"channel {channel_id}"
         if channel_doc:
-            owner_id = channel_doc.get("owner_id")
             channel_name = channel_doc.get("channel_title") or channel_doc.get("link") or channel_name
 
         user_label = getattr(user, "first_name", "User")
         admin_text = (
-            f"<b>⚔️ Join Request</b>\n"
-            f"📡 <b>{channel_name}</b>\n\n"
+            f"<b>⚔️ Join Request Panel</b>\n\n"
+            f"📡 <b>{channel_name}</b>\n"
             f"👤 <a href=\"tg://user?id={target_user_id}\">{user_label}</a>"
         )
 
@@ -312,23 +339,24 @@ async def paused_ping_user_callback(client, callback_query):
             ]
         )
 
-        if owner_id:
-            try:
-                await client.send_message(owner_id, admin_text, reply_markup=keyboard, disable_web_page_preview=True)
-            except Exception:
-                logger.warning("[PAUSE_PING] user=%s channel=%s action=notify_owner result=failed", target_user_id, channel_id, exc_info=True)
-        else:
-            logger.warning("[PAUSE_PING] user=%s channel=%s action=notify_owner result=missing_owner", target_user_id, channel_id)
-
-        # Update ping timestamp for cooldown tracking
-        await update_last_ping_time(channel_id, target_user_id)
-        logger.info("[PAUSE_PING] user=%s channel=%s action=ping_sent owner=%s", target_user_id, channel_id, owner_id)
-        
-        # Edit user's message to remove button and show confirmation
+        # Edit user's message FIRST to remove button and show confirmation (immediate UI feedback)
         try:
             await callback_query.message.edit_text("📨 Admin has been notified. Please wait.")
         except Exception:
-            pass
+            # If message edit fails, log but don't block sending admin notification
+            logger.warning("[PAUSE_PING] user=%s channel=%s stage=send action=edit_user_message result=failed", target_user_id, channel_id, exc_info=True)
+
+        # Send admin notification (after user message is updated)
+        try:
+            await client.send_message(owner_id, admin_text, reply_markup=keyboard, disable_web_page_preview=True)
+        except Exception as exc:
+            logger.error("[PAUSE_PING] user=%s channel=%s stage=send action=notify_owner owner=%s result=send_failed exception=%s", target_user_id, channel_id, owner_id, exc, exc_info=True)
+            # Note: We don't reverse the user message edit, as the notification failure is rare and UI already shows success
+            return
+
+        # Update ping timestamp for cooldown tracking (one-time per 5-min window)
+        await update_last_ping_time(channel_id, target_user_id)
+        logger.info("[PAUSE_PING] user=%s channel=%s stage=send action=ping_sent owner=%s validation=passed", target_user_id, channel_id, owner_id)
     except Exception:
         logger.warning("[PAUSE_PING] action=failed", exc_info=True)
         await callback_query.answer()
@@ -374,7 +402,7 @@ async def paused_admin_accept_callback(client, callback_query):
     try:
         target_user = await client.get_users(target_user_id)
         tname = getattr(target_user, "first_name", str(target_user_id))
-        await callback_query.message.edit_text(f"**✅ Accepted** {tname}")
+        await callback_query.message.edit_text(f"<b>✅ Accepted</b> {tname}")
     except Exception:
         pass
 
@@ -422,7 +450,7 @@ async def paused_admin_disable_callback(client, callback_query):
 
     # Update admin message to show result and remove buttons
     try:
-        await callback_query.message.edit_text("**🚫 Notifications disabled**")
+        await callback_query.message.edit_text("<b>🚫 Notifications disabled</b>")
     except Exception:
         pass
 

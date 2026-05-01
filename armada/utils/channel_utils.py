@@ -183,3 +183,58 @@ async def get_user_channels(user_id: int) -> list[int]:
 	except Exception as exc:
 		logger.warning("Failed to load channels for %s: %s", user_id, exc)
 		return []
+
+
+async def resolve_owner_id(channel_id: int) -> int | None:
+	"""
+	Resolve the owner_id for a channel using database lookup.
+	
+	Strategy:
+	1. Query channels collection for owner_id (primary source)
+	2. Fallback: Search active_users collection for user with this channel_id
+	3. Return owner_id or None if not found
+	
+	Args:
+		channel_id: The channel ID to resolve owner for
+		
+	Returns:
+		owner_id (int) if found, None otherwise
+	"""
+	try:
+		channel_id_int = int(channel_id)
+	except (TypeError, ValueError):
+		logger.warning("[PAUSE_PING] resolve_owner action=failed reason=invalid_channel_id channel=%s", channel_id)
+		return None
+
+	try:
+		# Step A: Query channels collection
+		channel_doc = await channels_collection.find_one(
+			{"channel_id": channel_id_int},
+			{"_id": 0, "owner_id": 1},
+		)
+		
+		# Step B: If found, return owner_id
+		if channel_doc and channel_doc.get("owner_id") is not None:
+			owner_id = int(channel_doc["owner_id"])
+			logger.info("[PAUSE_PING] resolve_owner channel=%s source=channels owner=%s", channel_id_int, owner_id)
+			return owner_id
+		
+		# Step C: Fallback - search active_users collection
+		from armada.__init__ import active_users_collection
+		user_doc = await active_users_collection.find_one(
+			{"channels": {"$elemMatch": {"channel_id": channel_id_int}}},
+			{"_id": 0, "user_id": 1},
+		)
+		
+		if user_doc and user_doc.get("user_id") is not None:
+			owner_id = int(user_doc["user_id"])
+			logger.info("[PAUSE_PING] resolve_owner channel=%s source=active_users owner=%s", channel_id_int, owner_id)
+			return owner_id
+		
+		# Not found in either collection
+		logger.warning("[PAUSE_PING] resolve_owner channel=%s action=failed reason=missing_owner_blocked", channel_id_int)
+		return None
+		
+	except Exception as exc:
+		logger.error("[PAUSE_PING] resolve_owner channel=%s action=failed exception=%s", channel_id_int, exc, exc_info=True)
+		return None
