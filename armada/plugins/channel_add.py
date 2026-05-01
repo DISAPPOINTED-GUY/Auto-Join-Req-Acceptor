@@ -5,6 +5,7 @@ from armada.database.pending_channels import (
 	get_pending_channel,
 	upsert_pending_channel,
 )
+from armada.database.system import increment_total_channels, increment_total_groups
 from armada.utils.access_gate import enforce_access
 from armada.utils.auth import is_active_user
 from armada.utils.channel_logger import log_channel_initial
@@ -76,6 +77,14 @@ async def channel_add_handler(client, update):
 				channel_username=channel_username,
 				chat_type=chat_type,
 			)
+			# Increment channel or group count
+			try:
+				if chat_type and str(chat_type).lower() in {"group", "supergroup"}:
+					await increment_total_groups()
+				else:
+					await increment_total_channels()
+			except Exception as exc:
+				logger.warning("Failed to increment channel/group count: %s", exc)
 			return
 
 		await upsert_pending_channel(
@@ -141,6 +150,14 @@ async def verify_activation_callback(client, callback_query):
 		channel_username=channel_username,
 		chat_type=chat_type,
 	)
+	# Increment channel or group count
+	try:
+		if chat_type and str(chat_type).lower() in {"group", "supergroup"}:
+			await increment_total_groups()
+		else:
+			await increment_total_channels()
+	except Exception as exc:
+		logger.warning("Failed to increment channel/group count: %s", exc)
 	await delete_pending_channel(user_id, channel_id)
 	await callback_query.message.reply("✅ System Activated")
 	await callback_query.answer("Verified")

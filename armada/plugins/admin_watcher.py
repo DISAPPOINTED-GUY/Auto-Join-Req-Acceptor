@@ -1,5 +1,6 @@
 from armada.__init__ import LOG_GRP_ID, bot, logger
 from armada.database.channels import get_channel
+from armada.database.system import decrement_total_channels, decrement_total_groups
 from armada.utils.cleanup import cleanup_on_admin_loss
 
 
@@ -37,6 +38,15 @@ async def admin_loss_watcher(client, update):
 			return
 
 		await cleanup_on_admin_loss(int(owner_id), channel_id)
+
+		# Decrement channel or group count
+		try:
+			if chat_type and str(chat_type).lower() in {"group", "supergroup"}:
+				await decrement_total_groups()
+			else:
+				await decrement_total_channels()
+		except Exception as exc:
+			logger.warning("Failed to decrement channel/group count: %s", exc)
 
 		channel_link = channel_doc.get("link") or _channel_link(chat, str(channel_id))
 		try:

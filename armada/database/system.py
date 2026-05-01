@@ -40,6 +40,42 @@ async def increment_total_users() -> None:
 	)
 
 
+async def increment_total_channels() -> None:
+	await init_system()
+	await system_collection.update_one(
+		{"_id": SYSTEM_DOC_ID},
+		{"$inc": {"total_channels": 1}},
+		upsert=False,
+	)
+
+
+async def decrement_total_channels() -> None:
+	await init_system()
+	await system_collection.update_one(
+		{"_id": SYSTEM_DOC_ID},
+		{"$inc": {"total_channels": -1}},
+		upsert=False,
+	)
+
+
+async def increment_total_groups() -> None:
+	await init_system()
+	await system_collection.update_one(
+		{"_id": SYSTEM_DOC_ID},
+		{"$inc": {"total_groups": 1}},
+		upsert=False,
+	)
+
+
+async def decrement_total_groups() -> None:
+	await init_system()
+	await system_collection.update_one(
+		{"_id": SYSTEM_DOC_ID},
+		{"$inc": {"total_groups": -1}},
+		upsert=False,
+	)
+
+
 async def get_stats():
 	await init_system()
 	doc = await system_collection.find_one({"_id": SYSTEM_DOC_ID}, {"_id": 0})
