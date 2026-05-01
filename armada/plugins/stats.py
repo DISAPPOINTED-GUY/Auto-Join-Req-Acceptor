@@ -28,7 +28,7 @@ async def stats_command(client, message):
             return
 
         # Use paginated channel selector
-        text, markup = await generate_channel_selection(user_id, "stats", page=1)
+        text, markup = await generate_channel_selection(user_id, "stats", page=1, client=client)
         try:
             await message.reply(text, reply_markup=markup)
         except Exception:
@@ -158,7 +158,7 @@ async def nav_stats_callback(client, callback_query):
         await callback_query.answer()
         return
 
-    text, markup = await generate_channel_selection(int(user.id), "stats", page=page)
+    text, markup = await generate_channel_selection(int(user.id), "stats", page=page, client=client)
     try:
         await callback_query.message.edit_text(text, reply_markup=markup)
     except Exception:

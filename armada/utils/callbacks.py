@@ -83,7 +83,93 @@ async def _ensure_active_user(client, callback_query) -> bool:
     return await enforce_access(client, callback_query)
 
 
-async def generate_channel_selection(user_id: int, action: str, page: int = 1):
+def _looks_like_link(value: str | None) -> bool:
+    if not value:
+        return False
+    text = str(value).strip().lower()
+    return text.startswith("http://") or text.startswith("https://") or text.startswith("t.me/") or text.startswith("@")
+
+
+async def _normalize_channels_for_ui(user_id: int, client=None) -> list[dict]:
+    """Return normalized channel data for UI rendering.
+
+    Shape: [{"id": int, "name": str}]
+    """
+    raw_channels = []
+    try:
+        # Preferred source abstraction
+        raw_channels = await get_user_channels(int(user_id)) or []
+    except Exception:
+        raw_channels = []
+
+    if not raw_channels:
+        # Fallback direct source from active_users document when accessor fails
+        try:
+            doc = await active_users_collection.find_one(
+                {"user_id": int(user_id)},
+                {"_id": 0, "channels": 1},
+            )
+            raw_channels = (doc or {}).get("channels") or []
+        except Exception:
+            raw_channels = []
+
+    normalized: list[dict] = []
+    seen_ids: set[int] = set()
+
+    for ch in raw_channels:
+        if not isinstance(ch, dict):
+            continue
+
+        ch_id = ch.get("channel_id") or ch.get("id")
+        try:
+            ch_id = int(ch_id)
+        except Exception:
+            continue
+
+        if ch_id in seen_ids:
+            continue
+        seen_ids.add(ch_id)
+
+        # Priority: stored name -> channels collection title -> live chat title -> id fallback
+        channel_name = ch.get("channel_name") or ch.get("name")
+        if _looks_like_link(channel_name):
+            channel_name = None
+
+        if not channel_name:
+            try:
+                ch_doc = await get_channel(ch_id)
+                if ch_doc:
+                    channel_name = ch_doc.get("channel_title")
+                    if _looks_like_link(channel_name):
+                        channel_name = None
+            except Exception:
+                channel_name = None
+
+        if not channel_name and client is not None:
+            try:
+                chat = await client.get_chat(ch_id)
+                channel_name = getattr(chat, "title", None)
+                if _looks_like_link(channel_name):
+                    channel_name = None
+                if channel_name:
+                    try:
+                        from armada.database.active_users import set_channel_name
+
+                        await set_channel_name(int(user_id), ch_id, channel_name)
+                    except Exception:
+                        pass
+            except Exception:
+                channel_name = None
+
+        if not channel_name:
+            channel_name = str(ch_id)
+
+        normalized.append({"id": ch_id, "name": str(channel_name)})
+
+    return normalized
+
+
+async def generate_channel_selection(user_id: int, action: str, page: int = 1, client=None):
     """Generate paginated InlineKeyboardMarkup and message text for user's channels.
 
     - `action` is the base action name used in callbacks (e.g. 'acceptall', 'pause', 'resume').
@@ -92,10 +178,7 @@ async def generate_channel_selection(user_id: int, action: str, page: int = 1):
     Returns: (text:str, reply_markup:InlineKeyboardMarkup)
     """
     per_page = 5
-    try:
-        channels = await get_user_channels(int(user_id)) or []
-    except Exception:
-        channels = []
+    channels = await _normalize_channels_for_ui(int(user_id), client=client)
 
     if not channels:
         text = "⚠️ No channels found.\n➕ Add me to a group/channel to begin."
@@ -114,26 +197,10 @@ async def generate_channel_selection(user_id: int, action: str, page: int = 1):
     end = start + per_page
 
     buttons = []
-    # Channels are stored as dicts with 'channel_id' and possibly 'channel_link'
     for ch in channels[start:end]:
-        ch_id = int(ch.get("channel_id") or ch.get("channel_id", 0))
-        # Prefer channel title from channels collection (single source of truth)
-        title = None
-        try:
-            ch_doc = await get_channel(ch_id)
-            if ch_doc:
-                title = ch_doc.get("channel_title")
-        except Exception:
-            title = None
-
-        # Fallback to active_users stored name
-        if not title:
-            title = ch.get("channel_name") or ch.get("channel_link")
-
-        if not title:
-            title = str(ch_id)
-
-        label = f"📢 {title}"
+        ch_id = int(ch.get("id"))
+        channel_name = str(ch.get("name") or str(ch_id))
+        label = f"📢 {channel_name}"
         buttons.append([InlineKeyboardButton(label, callback_data=f"{action}:{ch_id}")])
 
     # Navigation

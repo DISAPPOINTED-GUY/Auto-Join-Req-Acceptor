@@ -164,7 +164,7 @@ async def pause_command(client, message):
 		return
 	user_id = int(user.id)
 
-	text, markup = await generate_channel_selection(user_id, "pause", page=1)
+	text, markup = await generate_channel_selection(user_id, "pause", page=1, client=client)
 	try:
 		await message.reply(text, reply_markup=markup)
 	except Exception:
@@ -182,7 +182,7 @@ async def resume_command(client, message):
 		return
 	user_id = int(user.id)
 
-	text, markup = await generate_channel_selection(user_id, "resume", page=1)
+	text, markup = await generate_channel_selection(user_id, "resume", page=1, client=client)
 	try:
 		await message.reply(text, reply_markup=markup)
 	except Exception:
@@ -199,7 +199,7 @@ async def acceptall_command(client, message):
 		return
 	user_id = int(user.id)
 
-	text, markup = await generate_channel_selection(user_id, "acceptall", page=1)
+	text, markup = await generate_channel_selection(user_id, "acceptall", page=1, client=client)
 	# Send as a reply so the user sees the selection UI
 	try:
 		await message.reply(text, reply_markup=markup)
@@ -218,7 +218,7 @@ async def accept_command(client, message):
 		if not user:
 			return
 		user_id = int(user.id)
-		text, markup = await generate_channel_selection(user_id, "accept", page=1)
+		text, markup = await generate_channel_selection(user_id, "accept", page=1, client=client)
 		try:
 			await message.reply(text, reply_markup=markup)
 		except Exception:
@@ -575,7 +575,7 @@ async def nav_acceptall_callback(client, callback_query):
 				await callback_query.answer()
 				return
 
-			text, markup = await generate_channel_selection(int(user.id), "resume", page=page)
+			text, markup = await generate_channel_selection(int(user.id), "resume", page=page, client=client)
 			try:
 				await callback_query.message.edit_text(text, reply_markup=markup)
 			except Exception:
@@ -586,7 +586,7 @@ async def nav_acceptall_callback(client, callback_query):
 			await callback_query.answer()
 			return
 
-		text, markup = await generate_channel_selection(int(user.id), "pause", page=page)
+		text, markup = await generate_channel_selection(int(user.id), "pause", page=page, client=client)
 		try:
 			await callback_query.message.edit_text(text, reply_markup=markup)
 		except Exception:
@@ -659,7 +659,7 @@ async def nav_acceptall_callback(client, callback_query):
 		await callback_query.answer()
 		return
 
-	text, markup = await generate_channel_selection(int(user.id), "acceptall", page=page)
+	text, markup = await generate_channel_selection(int(user.id), "acceptall", page=page, client=client)
 	try:
 		await callback_query.message.edit_text(text, reply_markup=markup)
 	except Exception:
