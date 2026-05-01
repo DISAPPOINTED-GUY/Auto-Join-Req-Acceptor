@@ -466,16 +466,8 @@ async def paused_admin_disable_callback(client, callback_query):
     except Exception:
         pass
 
-    # Notify pending users
-    try:
-        pending = await get_pending_users(channel_id)
-        for uid in (pending or []):
-            try:
-                await client.send_message(int(uid), "⚠️ Admin has disabled notifications. Please wait for manual approval.")
-            except Exception:
-                pass
-    except Exception:
-        pass
+    # Do not notify pending users here — disabling notifications must be silent.
+    # Pending users should not receive any message after notifications are turned off.
 
     await callback_query.answer()
 

@@ -130,31 +130,50 @@ async def cache_channel_title_if_missing(client, owner_id: int, channel_id: int,
 
 	try:
 		chat = await client.get_chat(channel_id)
-		name = getattr(chat, "title", None) or getattr(chat, "username", None)
-		name = str(name).strip() if name else ""
-		if not name:
+		title = getattr(chat, "title", None)
+		username = getattr(chat, "username", None)
+
+		# Prefer human-readable title; fallback to username (@username) if title missing
+		if title and str(title).strip():
+			name = str(title).strip()
+			username_val = username or None
+		elif username and str(username).strip():
+			# Use @username as a readable fallback
+			name = f"@{str(username).strip()}"
+			username_val = str(username).strip()
+		else:
 			return str(channel_id)
 
 		from armada.__init__ import active_users_collection
 
-		await active_users_collection.update_one(
-			{"user_id": int(owner_id), "channels.channel_id": int(channel_id)},
-			{
-				"$set": {
-					"channels.$.channel_title": name,
-				}
-			},
-			upsert=False,
-		)
-		await channels_collection.update_one(
-			{"channel_id": int(channel_id)},
-			{
-				"$set": {
-					"channel_title": name,
+		# Update active_users collection channel title if missing
+		try:
+			await active_users_collection.update_one(
+				{"user_id": int(owner_id), "channels.channel_id": int(channel_id)},
+				{
+					"$set": {
+						"channels.$.channel_title": name,
+					}
 				},
-			},
-			upsert=False,
-		)
+				upsert=False,
+			)
+		except Exception:
+			pass
+
+		# Update channels collection: set both title and username fields when available
+		update_fields = {"channel_title": name}
+		if username and str(username).strip():
+			update_fields["channel_username"] = str(username).strip()
+
+		try:
+			await channels_collection.update_one(
+				{"channel_id": int(channel_id)},
+				{"$set": update_fields},
+				upsert=False,
+			)
+		except Exception:
+			pass
+
 		return name
 	except Exception:
 		return str(channel_id)
