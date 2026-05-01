@@ -21,6 +21,9 @@ async def start_command(client, message):
 	if not await enforce_access(client, message):
 		return
 
+	if str(getattr(message, "text", "") or "").strip() != "/start":
+		return
+
 	user = getattr(message, "from_user", None)
 	if not user:
 		return

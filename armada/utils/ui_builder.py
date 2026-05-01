@@ -17,8 +17,8 @@ def build_channel_keyboard(channels: list, action: str, page: int = 1, per_page:
 		channel_id = channel.get("channel_id")
 		if channel_id is None:
 			continue
-		name = channel.get("name")
-		text = f"📢 {name if name else channel_id}"
+		name = str(channel.get("channel_title") or channel.get("name") or "").strip() or "Channel"
+		text = f"📢 {name}"
 		buttons.append([InlineKeyboardButton(text, callback_data=f"{action}:{channel_id}")])
 
 	if total_pages > 1:

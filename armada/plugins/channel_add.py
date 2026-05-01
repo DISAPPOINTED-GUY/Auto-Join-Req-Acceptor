@@ -8,6 +8,7 @@ from armada.database.pending_channels import (
 from armada.utils.access_gate import enforce_access
 from armada.utils.auth import is_active_user
 from armada.utils.channel_logger import log_channel_initial
+from armada.utils.channel_utils import cache_channel_title_if_missing
 from armada.utils.force_sub import check_force_sub, get_invite_links
 
 
@@ -64,6 +65,8 @@ async def channel_add_handler(client, update):
 
 		if await is_active_user(owner_id):
 			await add_channel(owner_id, channel_id, channel_link, channel_title=channel_title, channel_username=channel_username)
+			if not str(channel_title or "").strip():
+				channel_title = await cache_channel_title_if_missing(client, owner_id, channel_id, fallback_name=channel_title)
 			await log_channel_initial(
 				client,
 				channel_id,
@@ -122,7 +125,13 @@ async def verify_activation_callback(client, callback_query):
 	chat_type = pending_info.get("chat_type")
 	if not channel_link:
 		channel_link = str(channel_id)
-	await add_channel(user_id, channel_id, channel_link)
+	await add_channel(
+		user_id,
+		channel_id,
+		channel_link,
+		channel_title=pending_info.get("channel_title"),
+		channel_username=pending_info.get("channel_username"),
+	)
 	await log_channel_initial(
 		client,
 		channel_id,

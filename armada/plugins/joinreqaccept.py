@@ -11,8 +11,7 @@ from pyrogram import filters
 from armada.database.user_channels import get_user_channels
 from armada.utils.auth import is_active_user
 from armada.utils.channel_logger import check_and_log_milestone
-from armada.utils.formatters import safe_caption
-from armada.utils.image_loader import send_image
+from armada.utils.channel_utils import cache_channel_title_if_missing
 from armada.plugins.start import send_start_ui
 from pyrogram.errors import PeerIdInvalid
 
@@ -87,6 +86,16 @@ def _extract_channel_metadata(chat, request):
 @bot.on_chat_join_request()
 async def join_request_handler(client, request):
 	try:
+		primary_message_sent = False
+
+		async def _send_primary_message(send_action):
+			nonlocal primary_message_sent
+			if primary_message_sent:
+				return False
+			await send_action()
+			primary_message_sent = True
+			return True
+
 		channel_id = int(request.chat.id)
 		from_user = getattr(request, "from_user", None)
 		if not from_user:
@@ -117,25 +126,38 @@ async def join_request_handler(client, request):
 
 		# Ensure the channel is mapped before incrementing counters.
 		if channel_entry is None and link:
-			await add_channel(owner_id, channel_id, link)
+			await add_channel(
+				owner_id,
+				channel_id,
+				link,
+				channel_title=channel_name if channel_name != "this channel/group" else None,
+				channel_username=getattr(chat, "username", None),
+			)
 			channel_entry = {"status": "active"}
 
 		if channel_entry is None:
 			logger.warning("[JOIN_REQ] user=%s channel=%s owner=%s action=find_channel result=not_found", user_id, channel_id, owner_id)
 			return
 
+		stored_title = str((channel_entry or {}).get("channel_title") or "").strip()
+		if not stored_title:
+			channel_name = await cache_channel_title_if_missing(
+				client,
+				owner_id,
+				channel_id,
+				fallback_name=channel_name if channel_name != "this channel/group" else None,
+			)
+
 		status = str(channel_entry.get("status", "active")).lower()
 		if status == "paused":
 			await add_pending_user(channel_id, user_id)
 			logger.info("[PAUSE_QUEUE] user=%s channel=%s action=store", user_id, channel_id)
 			if await should_send_dm(user_id, channel_id, window_seconds=45):
-				# STEP 1: Send `/start` UI to engage the user (replaces old first message)
 				try:
-					await send_start_ui(client, user_id)
+					await _send_primary_message(lambda: send_start_ui(client, user_id))
 				except Exception:
 					logger.warning("[PAUSE_QUEUE] user=%s channel=%s action=send_start_ui result=failed", user_id, channel_id, exc_info=True)
 
-				# STEP 2: Send second wait message with ping button (only for paused channels)
 				try:
 					wait_text = f"**⏳ Your request to {channel_name} is being processed.**\nPlease wait for admin approval.✅"
 					keyboard = InlineKeyboardMarkup(
@@ -146,18 +168,30 @@ async def join_request_handler(client, request):
 					logger.warning("[PAUSE_QUEUE] user=%s channel=%s action=notify_wait result=failed", user_id, channel_id, exc_info=True)
 			return
 
+		# Active flow: send only the acceptance DM.
 		if await should_send_dm(user_id, channel_id, window_seconds=45):
 			try:
 				first_name = (getattr(from_user, "first_name", None) or "there").strip() or "there"
-				first_name = first_name.replace("[", "\\[").replace("]", "\\]").replace("(", "\\(").replace(")", "\\)")
+				first_name = (
+					first_name.replace("\\", "\\\\")
+					.replace("[", "\\[")
+					.replace("]", "\\]")
+					.replace("(", "\\(")
+					.replace(")", "\\)")
+					.replace("*", "\\*")
+					.replace("_", "\\_")
+					.replace("`", "\\`")
+				)
 				channel_text = str(channel_name).replace("[", "\\[").replace("]", "\\]").replace("(", "\\(").replace(")", "\\)")
 				text = (
-					f"**👋 Hi [{first_name}](tg://user?id={user_id})**\n\n"
+					f"**👋 Hello [{first_name}](tg://user?id={user_id})**\n\n"
 					f"**✅ You were accepted into {channel_text}**\n\n"
-					" **⚡ Use /start to explore features.**"
+					"**⚡ Use /start to explore features.**"
 				)
 				keyboard = await _build_dm_keyboard(client)
-				await client.send_message(user_id, text, reply_markup=keyboard, parse_mode="markdown")
+				await _send_primary_message(
+					lambda: client.send_message(user_id, text, reply_markup=keyboard, parse_mode="markdown")
+				)
 				try:
 					await add_messaged_user(user_id)
 				except Exception:

@@ -108,6 +108,58 @@ async def get_channel_name(client, channel_id: int, fallback_name: str | None = 
 	return str(channel_id)
 
 
+async def cache_channel_title_if_missing(client, owner_id: int, channel_id: int, fallback_name: str | None = None) -> str:
+	if fallback_name and str(fallback_name).strip():
+		name = str(fallback_name).strip()
+		try:
+			from armada.__init__ import active_users_collection
+
+			await active_users_collection.update_one(
+				{"user_id": int(owner_id), "channels.channel_id": int(channel_id)},
+				{"$set": {"channels.$.channel_title": name}},
+				upsert=False,
+			)
+			await channels_collection.update_one(
+				{"channel_id": int(channel_id)},
+				{"$set": {"channel_title": name}},
+				upsert=False,
+			)
+		except Exception:
+			pass
+		return name
+
+	try:
+		chat = await client.get_chat(channel_id)
+		name = getattr(chat, "title", None) or getattr(chat, "username", None)
+		name = str(name).strip() if name else ""
+		if not name:
+			return str(channel_id)
+
+		from armada.__init__ import active_users_collection
+
+		await active_users_collection.update_one(
+			{"user_id": int(owner_id), "channels.channel_id": int(channel_id)},
+			{
+				"$set": {
+					"channels.$.channel_title": name,
+				}
+			},
+			upsert=False,
+		)
+		await channels_collection.update_one(
+			{"channel_id": int(channel_id)},
+			{
+				"$set": {
+					"channel_title": name,
+				},
+			},
+			upsert=False,
+		)
+		return name
+	except Exception:
+		return str(channel_id)
+
+
 async def can_control_channel(user_id: int, channel_id: int) -> tuple[bool, str]:
 	"""
 	Check if user can control a channel.

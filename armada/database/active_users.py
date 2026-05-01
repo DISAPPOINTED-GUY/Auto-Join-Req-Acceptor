@@ -30,7 +30,13 @@ async def _ensure_user_doc(user_id: int) -> None:
 	)
 
 
-async def add_channel(user_id: int, channel_id: int, link: str) -> None:
+async def add_channel(
+	user_id: int,
+	channel_id: int,
+	link: str,
+	channel_title: str | None = None,
+	channel_username: str | None = None,
+) -> None:
 	await _ensure_user_doc(user_id)
 	active_users_collection = _get_collection()
 	now = datetime.now(timezone.utc)
@@ -44,6 +50,10 @@ async def add_channel(user_id: int, channel_id: int, link: str) -> None:
 		"logged": False,
 		"last_logged_milestone": 0,
 	}
+	if channel_title is not None:
+		channel["channel_title"] = str(channel_title)
+	if channel_username is not None:
+		channel["channel_username"] = str(channel_username)
 	await active_users_collection.update_one(
 		{
 			"user_id": int(user_id),
@@ -52,7 +62,7 @@ async def add_channel(user_id: int, channel_id: int, link: str) -> None:
 		{"$push": {"channels": channel}},
 		upsert=False,
 	)
-	
+
 
 
 async def remove_channel(user_id: int, channel_id: int) -> None:
