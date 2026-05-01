@@ -1,7 +1,6 @@
 from typing import Any, Iterable
 
-from armada.__init__ import FloodWait, asyncio, logger
-from armada.database.active_users import active_users_collection
+from armada.__init__ import FloodWait, asyncio, active_users_collection, logger
 from armada.database.users import users_collection
 
 
