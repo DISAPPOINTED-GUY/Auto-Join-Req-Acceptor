@@ -16,7 +16,7 @@ def _build_start_markup():
 	)
 
 
-@bot.on_message(filters.command("start"))
+@bot.on_message(filters.private & filters.command("start"))
 async def start_command(client, message):
 	if not await enforce_access(client, message):
 		return

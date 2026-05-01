@@ -153,7 +153,7 @@ async def _accept_selective_users(client, channel_id: int, requested_count: int)
 	remaining_counts = await get_pending_count(channel_id, client)
 	remaining = int(remaining_counts.get("total", 0) or 0)
 	return accepted, failed, remaining
-@bot.on_message(filters.command("pause"))
+@bot.on_message(filters.private & filters.command("pause"))
 async def pause_command(client, message):
 	if not await enforce_access(client, message):
 		return
@@ -171,7 +171,7 @@ async def pause_command(client, message):
 		await message.reply(text)
 
 
-@bot.on_message(filters.command("resume"))
+@bot.on_message(filters.private & filters.command("resume"))
 async def resume_command(client, message):
 	if not await enforce_access(client, message):
 		return
@@ -189,7 +189,7 @@ async def resume_command(client, message):
 		await message.reply(text)
 
 
-@bot.on_message(filters.command("acceptall"))
+@bot.on_message(filters.private & filters.command("acceptall"))
 async def acceptall_command(client, message):
 	if not await enforce_access(client, message):
 		return
@@ -207,7 +207,7 @@ async def acceptall_command(client, message):
 		await message.reply(text)
 
 
-@bot.on_message(filters.command("accept"))
+@bot.on_message(filters.private & filters.command("accept"))
 async def accept_command(client, message):
 	if not await enforce_access(client, message):
 		return
@@ -271,12 +271,15 @@ async def accept_command(client, message):
 
 
 # Message handler: capture numeric reply for interactive /accept flow
-@bot.on_message(filters.text)
+@bot.on_message(filters.private & filters.text)
 async def accept_number_reply_handler(client, message):
 	user = getattr(message, "from_user", None)
 	if not user:
 		return
 	user_id = int(user.id)
+	text = (getattr(message, "text", None) or "").strip()
+	if not text or text.startswith("/"):
+		return
 
 	# Fetch pending accept state
 	try:
@@ -288,7 +291,6 @@ async def accept_number_reply_handler(client, message):
 		return
 
 	# Validate numeric input
-	text = (getattr(message, "text", None) or "").strip()
 	if not text.lstrip("-").isdigit():
 		try:
 			await message.reply("Please send a positive integer for how many users to accept.")
@@ -333,19 +335,7 @@ async def accept_number_reply_handler(client, message):
 
 	# Clear state
 	try:
-		await async_user_state_collection.update_one(
-			{"user_id": user_id},
-			{
-				"$unset": {
-					"accept_pending_channel": "",
-					"accept_pending_total": "",
-					"accept_pending_prompted_at": "",
-					"accept_pending_requested_count": "",
-					"accept_pending_confirmed_at": "",
-				}
-			},
-			upsert=False,
-		)
+		await async_user_state_collection.delete_one({"user_id": user_id})
 	except Exception:
 		pass
 

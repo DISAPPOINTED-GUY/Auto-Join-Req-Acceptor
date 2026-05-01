@@ -13,7 +13,7 @@ def _help_main_keyboard() -> InlineKeyboardMarkup:
 	)
 
 
-@bot.on_message(filters.command("help"))
+@bot.on_message(filters.private & filters.command("help"))
 async def help_command(client, message):
 	if not await enforce_access(client, message):
 		return

@@ -10,7 +10,7 @@ from armada.database.user_channels import get_user_channels
 # =========================
 # /stats command
 # =========================
-@bot.on_message(filters.command("stats"))
+@bot.on_message(filters.private & filters.command("stats"))
 async def stats_command(client, message):
     if not await enforce_access(client, message):
         return
