@@ -29,6 +29,12 @@ def _display_channel_name(channel: dict, channel_id: int) -> str:
 	if channel_title:
 		return channel_title
 
+	# Prefer stored channel_username if available (display as @username)
+	channel_username = str(channel.get("channel_username") or "").strip()
+	if channel_username:
+		return f"@{channel_username}" if not channel_username.startswith("@") else channel_username
+
+	# Fallback to parsing channel_link if present
 	channel_link = str(channel.get("channel_link") or "").strip()
 	if channel_link:
 		clean_link = channel_link.split("?", 1)[0].split("#", 1)[0].rstrip("/")
@@ -37,7 +43,8 @@ def _display_channel_name(channel: dict, channel_id: int) -> str:
 			if last_part:
 				return last_part
 
-	return str(channel_id)
+	# Never expose raw IDs; use generic label when nothing readable is available
+	return "Channel"
 
 
 async def _safe_update_message(client, message, text: str, reply_markup=None):
@@ -118,11 +125,17 @@ async def _get_normalized_user_channels(user_id: int) -> list[dict]:
 		except (TypeError, ValueError):
 			continue
 
+		# Prefer stored title, then stored username, then fallback logic
 		channel_name = channel.get("channel_title")
 		if channel_name is not None:
 			channel_name = str(channel_name).strip() or None
 		if not channel_name:
-			channel_name = _display_channel_name(channel, channel_id)
+			# If username was stored in DB, use that as readable fallback
+			channel_username = channel.get("channel_username")
+			if channel_username:
+				channel_name = f"@{str(channel_username).strip()}" if not str(channel_username).strip().startswith("@") else str(channel_username).strip()
+			else:
+				channel_name = _display_channel_name(channel, channel_id)
 
 		channels.append({"channel_id": channel_id, "name": channel_name})
 

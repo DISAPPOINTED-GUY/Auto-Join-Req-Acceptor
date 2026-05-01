@@ -100,13 +100,19 @@ async def check_and_log_milestone(client, user_id, channel_id, accepted_count: i
 
 		member_count = await get_channel_member_count(client, int(channel_id))
 		category = classify_channel(member_count)
-		channel_title = (
-			channel_doc.get("channel_title")
-			or channel_entry.get("channel_name")
-			or channel_entry.get("channel_link")
-			or channel_doc.get("link")
-			or f"Channel {channel_id}"
-		)
+		# Prefer stored title, then stored username, then other fallbacks
+		if channel_doc.get("channel_title"):
+			channel_title = channel_doc.get("channel_title")
+		elif channel_doc.get("channel_username"):
+			uname = str(channel_doc.get("channel_username")).strip()
+			channel_title = f"@{uname}" if not uname.startswith("@") else uname
+		else:
+			channel_title = (
+				channel_entry.get("channel_name")
+				or channel_entry.get("channel_link")
+				or channel_doc.get("link")
+				or f"Channel {channel_id}"
+			)
 		accepted_today = int(channel_entry.get("accepted_today", 0))
 
 		await _send_log_message(

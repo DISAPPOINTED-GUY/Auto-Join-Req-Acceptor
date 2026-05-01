@@ -104,8 +104,8 @@ async def get_channel_name(client, channel_id: int, fallback_name: str | None = 
 	except Exception:
 		pass
 
-	# Step 3: final fallback
-	return str(channel_id)
+	# Step 3: final fallback — do not return raw IDs or links, use a generic label
+	return "Channel"
 
 
 async def cache_channel_title_if_missing(client, owner_id: int, channel_id: int, fallback_name: str | None = None) -> str:

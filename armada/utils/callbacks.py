@@ -7,6 +7,8 @@ from armada.database.pending_paused import update_last_ping_time, get_pending_us
 from armada.database.channels import get_channel, increment_channel_accept_count
 from armada.database.active_users import increment_accept
 from armada.database.system import increment_total_accepted
+from armada.database.messaged_users import remove_messaged_user
+from armada.database.users import add_user
 from armada.utils.channel_logger import check_and_log_milestone
 from armada.utils.formatters import format_global_stats, format_user_stats
 from armada.database.users import update_last_active
@@ -322,9 +324,17 @@ async def paused_ping_user_callback(client, callback_query):
         
         # Get channel metadata for display
         channel_doc = await get_channel(channel_id)
-        channel_name = f"channel {channel_id}"
+        # Default to generic label; never expose raw IDs or links
+        channel_name = "Channel"
         if channel_doc:
-            channel_name = channel_doc.get("channel_title") or channel_doc.get("link") or channel_name
+            # Prefer human title, then username
+            ch_title = channel_doc.get("channel_title")
+            ch_username = channel_doc.get("channel_username")
+            if ch_title:
+                channel_name = ch_title
+            elif ch_username:
+                uname = str(ch_username).strip()
+                channel_name = f"@{uname}" if not uname.startswith("@") else uname
 
         user_label = getattr(user, "first_name", "User")
         admin_text = (
@@ -358,6 +368,12 @@ async def paused_ping_user_callback(client, callback_query):
         # Update ping timestamp for cooldown tracking (one-time per 5-min window)
         await update_last_ping_time(channel_id, target_user_id)
         logger.info("[PAUSE_PING] user=%s channel=%s stage=send action=ping_sent owner=%s validation=passed", target_user_id, channel_id, owner_id)
+        # Convert requester from pending-messaged into normal users for stats
+        try:
+            await add_user(int(target_user_id))
+            await remove_messaged_user(int(target_user_id))
+        except Exception:
+            logger.warning("[PAUSE_PING] user=%s channel=%s action=convert_normal_user failed", target_user_id, channel_id, exc_info=True)
     except Exception:
         logger.warning("[PAUSE_PING] action=failed", exc_info=True)
         await callback_query.answer()
@@ -394,7 +410,19 @@ async def paused_admin_accept_callback(client, callback_query):
 
     # Notify user
     try:
-        name = channel_doc.get("channel_title") if channel_doc else f"channel {channel_id}"
+        if channel_doc:
+            ch_title = channel_doc.get("channel_title")
+            ch_username = channel_doc.get("channel_username")
+            if ch_title:
+                name = ch_title
+            elif ch_username:
+                uname = str(ch_username).strip()
+                name = f"@{uname}" if not uname.startswith("@") else uname
+            else:
+                name = "Channel"
+        else:
+            name = "Channel"
+
         await client.send_message(target_user_id, f"**🎉 You've been accepted into {name}**")
     except Exception:
         pass
