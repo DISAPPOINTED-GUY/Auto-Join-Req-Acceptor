@@ -73,9 +73,9 @@ def format_user_stats(data) -> str:
 	]
 
 	if sorted_channels:
-		top_channel = sorted_channels[0]
-		top_name = (top_channel or {}).get("channel_name") or "Unknown Channel"
-		top_accepted = _as_int((top_channel or {}).get("accepted_count", 0))
+		top_channel = sorted_channels[0] or {}
+		top_name = str(top_channel.get("channel_title") or top_channel.get("channel_username") or "Unknown Channel").strip() or "Unknown Channel"
+		top_accepted = _as_int(top_channel.get("accepted_count", 0))
 		lines.extend(
 			[
 				"",
@@ -89,7 +89,7 @@ def format_user_stats(data) -> str:
 
 		for channel in sorted_channels:
 			channel = channel or {}
-			channel_name = channel.get("channel_name") or "Unknown Channel"
+			channel_name = str(channel.get("channel_title") or channel.get("channel_username") or "Unknown Channel").strip() or "Unknown Channel"
 			channel_link = channel.get("channel_link") or "N/A"
 			accepted_count = _as_int(channel.get("accepted_count", 0))
 			accepted_today = _as_int(channel.get("accepted_today", 0))
@@ -180,5 +180,41 @@ def format_channel_log(data) -> str:
 			f"- **Accepted Today:** {accepted_today}",
 			f"- **Last Milestone:** {milestone}",
 			f"- **Last Accept Time:** `{last_accept_time}`",
+		]
+	)
+
+
+def format_single_channel_stats(channel: dict) -> str:
+	"""Format stats for a single channel."""
+	channel = channel or {}
+
+	title = str(channel.get("channel_title") or channel.get("channel_username") or "").strip()
+	if not title:
+		link = str(channel.get("channel_link") or "").strip()
+		if link:
+			clean = link.split("?")[0].rstrip("/")
+			if "/" in clean:
+				last = clean.rsplit("/", 1)[-1].strip()
+				if last:
+					title = last
+	if not title:
+		title = "Channel"
+
+	channel_link = channel.get("channel_link") or "N/A"
+	accepted_count = _as_int(channel.get("accepted_count", 0))
+	accepted_today = _as_int(channel.get("accepted_today", 0))
+	status = str(channel.get("status") or "active").upper()
+	last_accept_time = channel.get("last_accept_time", "N/A")
+
+	return "\n".join(
+		[
+			f"📡 {title}",
+			"",
+			f"🔗 {channel_link}",
+			"",
+			f"👥 Total Accepted: {accepted_count:,}",
+			f"📅 Today: {accepted_today:,}",
+			f"⚙️ Status: {status}",
+			f"🕐 Last Accept: {last_accept_time}",
 		]
 	)

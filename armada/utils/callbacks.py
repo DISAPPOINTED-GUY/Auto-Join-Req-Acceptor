@@ -10,11 +10,12 @@ from armada.database.system import increment_total_accepted
 from armada.database.messaged_users import remove_messaged_user
 from armada.database.users import add_user
 from armada.utils.channel_logger import check_and_log_milestone
-from armada.utils.formatters import format_global_stats, format_user_stats
+from armada.utils.formatters import format_global_stats, format_user_stats, format_single_channel_stats
 from armada.database.users import update_last_active
 from armada.database.user_channels import get_user_channels
 from armada.resources.texts.others import *
 from armada.utils.channel_utils import resolve_owner_id
+from armada.utils.ui_builder import build_stats_channel_keyboard
 from pyrogram.errors import MessageNotModified
 
 
@@ -50,6 +51,15 @@ def _help_others_back_keyboard() -> InlineKeyboardMarkup:
 
 def _stats_back_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data="stats")]])
+
+
+def _stats_emperor_options_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        [
+            [InlineKeyboardButton("📊 Bot Stats", callback_data="stats:global")],
+            [InlineKeyboardButton("📡 Personal Channel Stats", callback_data="stats:personal")],
+        ]
+    )
 
 
 async def _replace_help_message(callback_query, text: str, reply_markup=None):
@@ -135,7 +145,42 @@ async def verify_force_sub_callback(client, callback_query):
     except Exception:
         pass
     await callback_query.answer("Please join the required channels first.", show_alert=True)
-# Source Code Inline
+
+
+@bot.on_callback_query(filters.regex("^stats$"))
+async def stats_main_callback(client, callback_query):
+    if not await enforce_access(client, callback_query):
+        return
+
+    user = getattr(callback_query, "from_user", None)
+    if not user:
+        await callback_query.answer()
+        return
+
+    user_id = int(user.id)
+
+    if await is_emperor(user_id):
+        await _replace_help_message(
+            callback_query,
+            "👑 Choose your stats view:",
+            reply_markup=_stats_emperor_options_keyboard(),
+        )
+        await callback_query.answer()
+        return
+
+    # Normal user: show their channel selection list
+    user_stats = await get_user_stats(user_id)
+    channels = user_stats.get("channels") or []
+    if not channels:
+        await _replace_help_message(callback_query, "⚠️ No channels linked yet.")
+        await callback_query.answer()
+        return
+
+    keyboard = build_stats_channel_keyboard(channels)
+    await _replace_help_message(callback_query, "📡 Your Channel Stats:", reply_markup=keyboard)
+    await callback_query.answer()
+
+
 @bot.on_callback_query(filters.regex("^stats:global$"))
 async def stats_global_callback(client, callback_query):
     if not await enforce_access(client, callback_query):
@@ -165,13 +210,57 @@ async def stats_personal_callback(client, callback_query):
         await callback_query.answer("Unauthorized", show_alert=True)
         return
 
-    personal_stats = await get_user_stats(int(user.id))
-    await _replace_help_message(
-        callback_query,
-        PERSONAL_STATS_HEADER + format_user_stats(personal_stats),
-        reply_markup=_stats_back_keyboard()
-    )
+    user_stats = await get_user_stats(int(user.id))
+    channels = user_stats.get("channels") or []
+    if not channels:
+        await _replace_help_message(
+            callback_query,
+            "📡 No channels linked yet.",
+            reply_markup=_stats_back_keyboard(),
+        )
+        await callback_query.answer()
+        return
+
+    keyboard = build_stats_channel_keyboard(channels, back_callback="stats")
+    await _replace_help_message(callback_query, PERSONAL_STATS_HEADER + "Select a channel:", reply_markup=keyboard)
     await callback_query.answer()
+
+
+@bot.on_callback_query(filters.regex(r"^stats:channel:-?\d+$"))
+async def stats_channel_callback(client, callback_query):
+    if not await enforce_access(client, callback_query):
+        return
+
+    user = getattr(callback_query, "from_user", None)
+    if not user:
+        await callback_query.answer()
+        return
+
+    user_id = int(user.id)
+    data = getattr(callback_query, "data", "")
+    try:
+        channel_id = int(data.split(":")[-1])
+    except Exception:
+        await callback_query.answer()
+        return
+
+    user_stats = await get_user_stats(user_id)
+    channels = user_stats.get("channels") or []
+    channel_data = next(
+        (ch for ch in channels if int(ch.get("channel_id") or 0) == channel_id),
+        None,
+    )
+
+    if not channel_data:
+        await callback_query.answer("Channel not found.", show_alert=True)
+        return
+
+    back_callback = "stats:personal" if await is_emperor(user_id) else "stats"
+    text = format_single_channel_stats(channel_data)
+    keyboard = InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data=back_callback)]])
+    await _replace_help_message(callback_query, text, reply_markup=keyboard)
+    await callback_query.answer()
+
 
 
 @bot.on_callback_query(filters.regex("^help:basic$"))
@@ -289,7 +378,7 @@ async def paused_ping_user_callback(client, callback_query):
         # Check 2: Are notifications enabled for this channel?
         if not await get_channel_notifications(channel_id):
             logger.warning("[PAUSE_PING] user=%s channel=%s check=notifications result=disabled", target_user_id, channel_id)
-            await callback_query.answer()
+            await callback_query.answer("🔕 Admin has disabled notifications for this channel.", show_alert=True)
             return
 
         # Check 3: Is user on cooldown (already pinged recently)?
