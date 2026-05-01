@@ -148,9 +148,9 @@ async def remove_pending_user(channel_id: int, user_id: int):
 	)
 	doc = await pending_paused_collection.find_one(
 		{"channel_id": int(channel_id)},
-		{"_id": 0, "user_ids": 1},
+		{"_id": 0, "user_ids": 1, "users": 1},
 	)
-	if not doc or not doc.get("user_ids"):
+	if not doc or (not doc.get("user_ids") and not doc.get("users")):
 		await pending_paused_collection.delete_one({"channel_id": int(channel_id)})
 
 

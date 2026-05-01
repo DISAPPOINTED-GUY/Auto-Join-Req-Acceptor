@@ -88,6 +88,26 @@ async def get_channel_member_count(client, channel_id) -> int:
 		return 0
 
 
+async def get_channel_name(client, channel_id: int, fallback_name: str | None = None) -> str:
+	# Step 1: return fallback if valid
+	if fallback_name and str(fallback_name).strip():
+		return fallback_name
+
+	# Step 2: fetch from Telegram
+	try:
+		chat = await client.get_chat(channel_id)
+		name = chat.title or chat.username
+
+		if name:
+			return name
+
+	except Exception:
+		pass
+
+	# Step 3: final fallback
+	return str(channel_id)
+
+
 async def can_control_channel(user_id: int, channel_id: int) -> tuple[bool, str]:
 	"""
 	Check if user can control a channel.
