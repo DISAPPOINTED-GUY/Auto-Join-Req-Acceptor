@@ -1,5 +1,6 @@
+from datetime import datetime, timezone
+
 from armada.__init__ import active_users_collection
-from datetime import datetime,timezone
 
 
 
@@ -85,21 +86,11 @@ async def set_status(user_id: int, channel_id: int, status: str) -> None:
 	)
 
 
-async def get_user_channels(user_id: int):
-	await _ensure_user_doc(user_id)
-	doc = await active_users_collection.find_one(
-		{"user_id": int(user_id)},
-		{"_id": 0, "channels": 1},
-	)
-	if not doc:
-		return []
-	return doc.get("channels", [])
-
 async def cleanup_user_if_empty(user_id: int):
-    doc = await active_users_collection.find_one({"user_id": int(user_id)})
+	doc = await active_users_collection.find_one({"user_id": int(user_id)})
 
-    if doc and len(doc.get("channels", [])) == 0:
-        await active_users_collection.delete_one({"user_id": int(user_id)})
+	if doc and len(doc.get("channels", [])) == 0:
+		await active_users_collection.delete_one({"user_id": int(user_id)})
 
 
 async def get_total_active_users() -> int:
@@ -123,14 +114,6 @@ async def get_channel_status(user_id: int, channel_id: int) -> str | None:
 		return str(status).lower()
 	except Exception:
 		return None
-
-
-async def is_active_user(user_id: int) -> bool:
-	from armada.utils.auth import is_active_user as auth_is_active_user
-
-	return await auth_is_active_user(int(user_id))
-
-
 async def remove_user_if_no_channels(user_id: int) -> None:
 	doc = await active_users_collection.find_one(
 		{"user_id": int(user_id)},
@@ -142,3 +125,4 @@ async def remove_user_if_no_channels(user_id: int) -> None:
 
 	if not doc.get("channels"):
 		await active_users_collection.delete_one({"user_id": int(user_id)})
+

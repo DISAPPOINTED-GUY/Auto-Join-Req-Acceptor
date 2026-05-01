@@ -4,7 +4,7 @@ from armada.__init__ import EMPERORS , active_users_collection , users_collectio
 from armada.database.channels import channels_collection
 from armada.database.messaged_users import get_total_messaged_users
 from armada.database.system import get_stats 
-from armada.database.active_users import get_user_channels
+from armada.database.user_channels import get_user_channels
 
 async def get_user_stats(user_id: int) -> dict:
 	channels = await get_user_channels(user_id)

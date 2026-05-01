@@ -1,11 +1,11 @@
 from armada.__init__ import LOG_GRP_ID, logger
-from armada.database.active_users import get_user_channels
 from armada.database.channels import (
 	claim_channel_milestone,
 	get_channel,
 	upsert_channel,
 	update_channel_milestone_snapshot,
 )
+from armada.database.user_channels import get_user_channels
 from armada.utils.channel_utils import classify_channel, get_channel_member_count
 from armada.resources.others import MILESTONES
 

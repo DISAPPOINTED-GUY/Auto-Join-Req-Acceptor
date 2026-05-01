@@ -1,12 +1,13 @@
 import asyncio
 
 from armada.__init__ import InlineKeyboardButton, InlineKeyboardMarkup, bot, logger
-from armada.database.active_users import add_channel, get_user_channels, increment_accept
+from armada.database.active_users import add_channel, increment_accept
 from armada.database.dm_dedupe import should_send_dm
 from armada.database.messaged_users import add_messaged_user
 from armada.database.channels import increment_channel_accept_count
 from armada.database.system import increment_total_accepted
 from armada.database.pending_paused import add_pending_user
+from armada.database.user_channels import get_user_channels
 from armada.utils.auth import is_active_user
 from armada.utils.channel_logger import check_and_log_milestone
 from armada.utils.formatters import safe_caption
