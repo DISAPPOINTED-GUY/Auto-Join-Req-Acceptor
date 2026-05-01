@@ -1,12 +1,17 @@
 from datetime import datetime, timezone
 
-from armada.__init__ import broadcast_state_collection
-
 
 BROADCAST_DOC_ID = "global_broadcast_state"
 
 
+def _get_collection():
+	from armada.__init__ import broadcast_state_collection
+
+	return broadcast_state_collection
+
+
 async def _ensure_doc() -> None:
+	broadcast_state_collection = _get_collection()
 	await broadcast_state_collection.update_one(
 		{"_id": BROADCAST_DOC_ID},
 		{
@@ -24,6 +29,7 @@ async def _ensure_doc() -> None:
 
 async def get_broadcast_state() -> dict:
 	await _ensure_doc()
+	broadcast_state_collection = _get_collection()
 	doc = await broadcast_state_collection.find_one({"_id": BROADCAST_DOC_ID}, {"_id": 0})
 	if not doc:
 		return {"running": False, "stop": False, "sent": 0, "failed": 0}
@@ -37,6 +43,7 @@ async def get_broadcast_state() -> dict:
 
 async def start_broadcast() -> None:
 	await _ensure_doc()
+	broadcast_state_collection = _get_collection()
 	await broadcast_state_collection.update_one(
 		{"_id": BROADCAST_DOC_ID},
 		{
@@ -54,6 +61,7 @@ async def start_broadcast() -> None:
 
 async def update_broadcast_progress(sent: int, failed: int) -> None:
 	await _ensure_doc()
+	broadcast_state_collection = _get_collection()
 	await broadcast_state_collection.update_one(
 		{"_id": BROADCAST_DOC_ID},
 		{
@@ -69,6 +77,7 @@ async def update_broadcast_progress(sent: int, failed: int) -> None:
 
 async def set_broadcast_stop(stop: bool = True) -> None:
 	await _ensure_doc()
+	broadcast_state_collection = _get_collection()
 	await broadcast_state_collection.update_one(
 		{"_id": BROADCAST_DOC_ID},
 		{
@@ -83,6 +92,7 @@ async def set_broadcast_stop(stop: bool = True) -> None:
 
 async def finish_broadcast(sent: int, failed: int) -> None:
 	await _ensure_doc()
+	broadcast_state_collection = _get_collection()
 	await broadcast_state_collection.update_one(
 		{"_id": BROADCAST_DOC_ID},
 		{
