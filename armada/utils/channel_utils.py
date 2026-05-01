@@ -65,6 +65,23 @@ def classify_channel(member_count) -> str:
 	return "mini"
 
 
+def _is_link_like_name(value) -> bool:
+	text = str(value or "").strip()
+	if not text:
+		return False
+
+	lowered = text.lower()
+	if lowered.startswith("http://") or lowered.startswith("https://"):
+		return True
+	if lowered.startswith("t.me/") or "t.me/" in lowered:
+		return True
+	if lowered.startswith("@"): 
+		return True
+	if lowered.lstrip("-").isdigit():
+		return True
+	return False
+
+
 async def is_bot_admin(client, channel_id) -> bool:
 	try:
 		me = await client.get_me()
@@ -90,8 +107,8 @@ async def get_channel_member_count(client, channel_id) -> int:
 
 async def get_channel_name(client, channel_id: int, fallback_name: str | None = None) -> str:
 	# Step 1: return fallback if valid
-	if fallback_name and str(fallback_name).strip():
-		return fallback_name
+	if fallback_name and str(fallback_name).strip() and not _is_link_like_name(fallback_name):
+		return str(fallback_name).strip()
 
 	# Step 2: fetch from Telegram
 	try:
@@ -109,7 +126,7 @@ async def get_channel_name(client, channel_id: int, fallback_name: str | None = 
 
 
 async def cache_channel_title_if_missing(client, owner_id: int, channel_id: int, fallback_name: str | None = None) -> str:
-	if fallback_name and str(fallback_name).strip():
+	if fallback_name and str(fallback_name).strip() and not _is_link_like_name(fallback_name):
 		name = str(fallback_name).strip()
 		try:
 			from armada.__init__ import active_users_collection
@@ -142,7 +159,7 @@ async def cache_channel_title_if_missing(client, owner_id: int, channel_id: int,
 			name = f"@{str(username).strip()}"
 			username_val = str(username).strip()
 		else:
-			return str(channel_id)
+			return "Channel"
 
 		from armada.__init__ import active_users_collection
 
@@ -176,7 +193,7 @@ async def cache_channel_title_if_missing(client, owner_id: int, channel_id: int,
 
 		return name
 	except Exception:
-		return str(channel_id)
+		return "Channel"
 
 
 async def can_control_channel(user_id: int, channel_id: int) -> tuple[bool, str]:

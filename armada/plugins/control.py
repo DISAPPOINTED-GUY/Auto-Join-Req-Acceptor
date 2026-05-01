@@ -3,7 +3,7 @@ from armada.database.active_users import set_status as set_channel_status
 from armada.database.pending_paused import clear_channel as clear_pending_channel, get_channel_notifications, get_pending_users, remove_pending_user
 from armada.database.user_channels import get_user_channels as get_user_channels_data
 from armada.utils.access_gate import enforce_access
-from armada.utils.channel_utils import can_control_channel, get_channel_name, resolve_channel
+from armada.utils.channel_utils import can_control_channel, cache_channel_title_if_missing, get_channel_name, resolve_channel
 from armada.utils.ui_builder import build_channel_keyboard
 
 
@@ -113,7 +113,7 @@ async def _clear_accept_state(user_id: int) -> None:
 	)
 
 
-async def _get_normalized_user_channels(user_id: int) -> list[dict]:
+async def _get_normalized_user_channels(client, user_id: int) -> list[dict]:
 	raw_channels = await get_user_channels_data(int(user_id))
 	channels = []
 	for channel in raw_channels or []:
@@ -125,17 +125,28 @@ async def _get_normalized_user_channels(user_id: int) -> list[dict]:
 		except (TypeError, ValueError):
 			continue
 
-		# Prefer stored title, then stored username, then fallback logic
-		channel_name = channel.get("channel_title")
-		if channel_name is not None:
-			channel_name = str(channel_name).strip() or None
+		channel_name = str(channel.get("channel_title") or "").strip() or None
+		if channel_name:
+			lowered = channel_name.lower()
+			if lowered.startswith("http://") or lowered.startswith("https://") or "t.me/" in lowered or lowered.startswith("@") or lowered.lstrip("-").isdigit():
+				channel_name = None
+
 		if not channel_name:
-			# If username was stored in DB, use that as readable fallback
-			channel_username = channel.get("channel_username")
-			if channel_username:
-				channel_name = f"@{str(channel_username).strip()}" if not str(channel_username).strip().startswith("@") else str(channel_username).strip()
-			else:
-				channel_name = _display_channel_name(channel, channel_id)
+			# Repair bad stored names by refetching via channel_id and update DB.
+			channel_name = await cache_channel_title_if_missing(
+				client,
+				user_id,
+				channel_id,
+				fallback_name=None,
+			)
+			if not channel_name or channel_name == "Channel":
+				# If Telegram lookup failed, use any stored username or a safe generic label.
+				channel_username = channel.get("channel_username")
+				if channel_username:
+					username_text = str(channel_username).strip()
+					channel_name = f"@{username_text}" if not username_text.startswith("@") else username_text
+				else:
+					channel_name = _display_channel_name(channel, channel_id)
 
 		channels.append({"channel_id": channel_id, "name": channel_name})
 
@@ -143,7 +154,7 @@ async def _get_normalized_user_channels(user_id: int) -> list[dict]:
 
 
 async def _prompt_channel_selection(client, message, user_id: int, action: str, page: int = 1):
-	channels = await _get_normalized_user_channels(user_id)
+	channels = await _get_normalized_user_channels(client, user_id)
 	if not channels:
 		await message.reply("No channels found.")
 		return None
@@ -158,7 +169,7 @@ async def _show_channel_selection(client, message, user_id: int, action: str, pa
 
 
 async def _refresh_channel_selection(client, callback_query, user_id: int, action: str, page: int):
-	channels = await _get_normalized_user_channels(user_id)
+	channels = await _get_normalized_user_channels(client, user_id)
 	if not channels:
 		await _safe_update_message(client, callback_query.message, "No channels found.")
 		return None
@@ -174,7 +185,7 @@ async def _resolve_target_channel(client, message, channel_input: str | None) ->
 		return None
 
 	if not channel_input:
-		channels = await _get_normalized_user_channels(int(user.id))
+		channels = await _get_normalized_user_channels(client, int(user.id))
 		if len(channels) == 1:
 			channel_input = str(channels[0]["channel_id"])
 		else:
@@ -193,7 +204,7 @@ async def _resolve_target_channel(client, message, channel_input: str | None) ->
 		return None
 
 	channel_name = str(channel_id)
-	for channel in await _get_normalized_user_channels(int(user.id)):
+	for channel in await _get_normalized_user_channels(client, int(user.id)):
 		if int(channel.get("channel_id", 0)) == int(channel_id):
 			channel_name = await get_channel_name(client, channel_id, channel.get("name"))
 			break
@@ -256,8 +267,8 @@ async def _process_accept_queue(client, channel_id: int, requested: int | None =
 	return accepted, failed, remaining
 
 
-async def _notifications_enabled_for_user(user_id: int) -> bool:
-	channels = await _get_normalized_user_channels(user_id)
+async def _notifications_enabled_for_user(client, user_id: int) -> bool:
+	channels = await _get_normalized_user_channels(client, user_id)
 	if not channels:
 		return True
 
@@ -278,7 +289,7 @@ async def notifications_command(client, message):
 	if not user:
 		return
 
-	enabled = await _notifications_enabled_for_user(int(user.id))
+	enabled = await _notifications_enabled_for_user(client, int(user.id))
 	if not enabled:
 		keyboard = InlineKeyboardMarkup([[InlineKeyboardButton("🔔 Turn On Notifications", callback_data="notif_on")]])
 		await message.reply(
@@ -325,7 +336,7 @@ async def control_channel_callback(client, callback_query):
 		await callback_query.answer("Unauthorized", show_alert=True)
 		return
 
-	channels = await _get_normalized_user_channels(int(user.id))
+	channels = await _get_normalized_user_channels(client, int(user.id))
 	fallback_name = None
 	for channel in channels:
 		if int(channel.get("channel_id", 0)) == int(channel_id):
