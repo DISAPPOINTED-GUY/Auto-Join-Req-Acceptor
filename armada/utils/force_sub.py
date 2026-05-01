@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
 from armada.__init__ import FORCE_SUB_CHANNELS, InlineKeyboardButton, InlineKeyboardMarkup, async_user_state_collection, logger
+from pymongo.errors import DuplicateKeyError
 from pyrogram.errors import MessageNotModified
 
 
@@ -57,23 +58,29 @@ async def _should_send_force_sub_prompt(user_id: int, window_seconds: int = _FOR
 	await _ensure_prompt_index()
 	now = datetime.now(timezone.utc)
 	cutoff = now - timedelta(seconds=max(1, int(window_seconds)))
-	result = await async_user_state_collection.update_one(
-		{
-			"user_id": int(user_id),
-			"$or": [
-				{"force_sub_prompt_at": {"$lte": cutoff}},
-				{"force_sub_prompt_at": {"$exists": False}},
-			],
-		},
-		{
-			"$set": {
+	try:
+		result = await async_user_state_collection.update_one(
+			{
 				"user_id": int(user_id),
-				"force_sub_prompt_at": now,
+				"$or": [
+					{"force_sub_prompt_at": {"$lte": cutoff}},
+					{"force_sub_prompt_at": {"$exists": False}},
+				],
 			},
-		},
-		upsert=True,
-	)
-	return bool(result.upserted_id is not None or result.modified_count)
+			{
+				"$set": {
+					"force_sub_prompt_at": now,
+				},
+				"$setOnInsert": {
+					"user_id": int(user_id),
+				},
+			},
+			upsert=True,
+		)
+		return bool(result.upserted_id is not None or result.modified_count)
+	except DuplicateKeyError:
+		# Document already exists and the prompt window has not elapsed yet.
+		return False
 
 
 async def clear_force_sub_prompt(user_id: int) -> None:

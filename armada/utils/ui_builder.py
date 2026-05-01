@@ -31,3 +31,31 @@ def build_channel_keyboard(channels: list, action: str, page: int = 1, per_page:
 			buttons.append(nav_buttons)
 
 	return InlineKeyboardMarkup(buttons)
+
+
+def build_stats_channel_keyboard(channels: list, back_callback: str = None) -> InlineKeyboardMarkup:
+	"""Build an inline keyboard for selecting a channel to view its stats."""
+	buttons = []
+	for ch in (channels or []):
+		channel_id = ch.get("channel_id")
+		if channel_id is None:
+			continue
+
+		title = str(ch.get("channel_title") or ch.get("channel_username") or "").strip()
+		if not title:
+			link = str(ch.get("channel_link") or "").strip()
+			if link:
+				clean = link.split("?")[0].rstrip("/")
+				if "/" in clean:
+					last = clean.rsplit("/", 1)[-1].strip()
+					if last:
+						title = last
+		if not title:
+			title = "Channel"
+
+		buttons.append([InlineKeyboardButton(f"📢 {title}", callback_data=f"stats:channel:{channel_id}")])
+
+	if back_callback:
+		buttons.append([InlineKeyboardButton("🔙 Back", callback_data=back_callback)])
+
+	return InlineKeyboardMarkup(buttons)
