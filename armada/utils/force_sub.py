@@ -18,37 +18,52 @@ async def _ensure_prompt_index() -> None:
 	_FORCE_SUB_PROMPT_INDEX_READY = True
 
 
-async def check_force_sub(client, user_id: int) -> bool:
+async def get_unjoined_channels(client, user_id: int) -> list:
+	"""Return list of channel IDs from FORCE_SUB_CHANNELS that the user has NOT joined."""
 	if not FORCE_SUB_CHANNELS:
-		return True
+		return []
 
 	valid_statuses = {"member", "administrator", "owner"}
+	unjoined = []
 	for channel in FORCE_SUB_CHANNELS:
 		try:
 			member = await client.get_chat_member(channel, int(user_id))
 			if member.status.value not in valid_statuses:
-				return False
+				unjoined.append(channel)
 		except UserNotParticipant:
-			return False
+			unjoined.append(channel)
 		except Exception as exc:
 			logger.warning(f"Force-sub check failed for channel {channel}: {exc}")
-			return False
+			unjoined.append(channel)
 
-	return True
+	return unjoined
 
 
-async def get_invite_links(client) -> list:
+async def check_force_sub(client, user_id: int) -> bool:
+	if not FORCE_SUB_CHANNELS:
+		return True
+
+	return not bool(await get_unjoined_channels(client, user_id))
+
+
+async def get_invite_links(client, channels: list = None) -> list:
+	"""Return list of (title, url) tuples for the given channels.
+
+	If *channels* is not provided, all FORCE_SUB_CHANNELS are used.
+	"""
+	if channels is None:
+		channels = FORCE_SUB_CHANNELS
 	links = []
-	for channel in FORCE_SUB_CHANNELS:
+	for channel in channels:
 		try:
 			chat = await client.get_chat(channel)
-			if getattr(chat, "invite_link", None):
-				links.append(chat.invite_link)
-				continue
-
-			invite = await client.create_chat_invite_link(channel)
-			if getattr(invite, "invite_link", None):
-				links.append(invite.invite_link)
+			title = getattr(chat, "title", None) or "Channel"
+			url = getattr(chat, "invite_link", None)
+			if not url:
+				invite = await client.create_chat_invite_link(channel)
+				url = getattr(invite, "invite_link", None)
+			if url:
+				links.append((title, url))
 		except Exception as exc:
 			logger.warning(f"Could not fetch invite link for channel {channel}: {exc}")
 
@@ -159,11 +174,20 @@ async def send_force_sub_prompt(client, update) -> bool:
 		user_id = int(user.id)
 		should_send = await _should_send_force_sub_prompt(user_id)
 
-		links = await get_invite_links(client)
-		buttons = [[InlineKeyboardButton("➕ Join Channel", url=link)] for link in links[:2]]
-		buttons.append([InlineKeyboardButton("✅ Verify", callback_data="verify_force_sub")])
+		unjoined = await get_unjoined_channels(client, user_id)
+		links = await get_invite_links(client, unjoined)
+		count = len(unjoined)
+		buttons = [
+			[InlineKeyboardButton(f"📢 Join {title}", url=url)]
+			for title, url in links
+		]
+		buttons.append([InlineKeyboardButton("✅ I've Joined — Verify", callback_data="verify_force_sub")])
 		markup = InlineKeyboardMarkup(buttons)
-		text = "Please join the following channels"
+		text = (
+			"🔒 **Access Restricted**\n\n"
+			f"📢 You must join **{count}** required channel{'s' if count != 1 else ''} to use this bot.\n\n"
+			"👇 **Join the channels below, then tap Verify:**"
+		)
 
 		if not should_send:
 			edited = await _edit_existing_prompt_if_possible(client, user_id, text, markup)

@@ -23,10 +23,10 @@ def _channel_link_from_chat(chat) -> str:
 async def _activation_markup(client, channel_id: int) -> InlineKeyboardMarkup:
 	buttons = []
 	links = await get_invite_links(client)
-	for link in links:
-		buttons.append([InlineKeyboardButton("Join Required Channel", url=link)])
+	for title, url in links:
+		buttons.append([InlineKeyboardButton(f"📢 Join {title}", url=url)])
 
-	buttons.append([InlineKeyboardButton("Verify ✓", callback_data=f"activate:verify:{channel_id}")])
+	buttons.append([InlineKeyboardButton("✅ Verify", callback_data=f"activate:verify:{channel_id}")])
 	return InlineKeyboardMarkup(buttons)
 
 
@@ -98,7 +98,10 @@ async def channel_add_handler(client, update):
 		markup = await _activation_markup(client, channel_id)
 		await client.send_message(
 			owner_id,
-			"⚠️ Activation Required\n\nTo use this bot:\n→ Join required channels\n→ Click verify",
+			"⚠️ **Activation Required**\n\n"
+			"To activate this bot for your channel:\n\n"
+			"👉 Join the required channels below\n"
+			"✅ Then click **Verify**",
 			reply_markup=markup,
 		)
 	except Exception as exc:

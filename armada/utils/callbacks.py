@@ -1,7 +1,7 @@
 from armada.__init__ import *
 from armada.utils.auth import is_active_user, is_emperor
 from armada.utils.access_gate import enforce_access
-from armada.utils.force_sub import check_force_sub, clear_force_sub_prompt
+from armada.utils.force_sub import check_force_sub, clear_force_sub_prompt, get_unjoined_channels, get_invite_links
 from armada.utils.stats_helper import get_global_stats, get_user_stats
 from armada.database.pending_paused import update_last_ping_time, get_pending_users, remove_pending_user, get_channel_notifications, set_channel_notifications as set_paused_notifications, can_ping_again
 from armada.database.channels import get_channel, increment_channel_accept_count
@@ -117,9 +117,12 @@ async def verify_force_sub_callback(client, callback_query):
         await _safe_send_message(
             client,
             user_id,
-            "Now you can use the bot freely. But you need to be joined again if you leave.",
+            "✅ **You're all set!**\n\n"
+            "🎉 You can now use the bot freely.\n\n"
+            "⚠️ **Note:** You'll need to re-verify if you leave any of the required channels.\n\n"
+            "👉 Press /start to explore",
         )
-        await callback_query.answer("Verified")
+        await callback_query.answer("Verified ✅")
         return
 
     if not await is_active_user(user_id):
@@ -135,22 +138,36 @@ async def verify_force_sub_callback(client, callback_query):
         await _safe_send_message(
             client,
             user_id,
-            "Now you can use the bot freely. But you need to be joined again if you leave.",
+            "✅ **You're all set!**\n\n"
+            "🎉 You can now use the bot freely.\n\n"
+            "⚠️ **Note:** You'll need to re-verify if you leave any of the required channels.\n\n"
+            "👉 Press /start to explore",
         )
-        await callback_query.answer("Verified")
+        await callback_query.answer("Verified ✅")
         return
 
     logger.info("Force-sub check failed (channels not joined) for user %d", user_id)
+    unjoined = await get_unjoined_channels(client, user_id)
+    links = await get_invite_links(client, unjoined)
+    count = len(unjoined)
+    fail_buttons = [
+        [InlineKeyboardButton(f"📢 Join {title}", url=url)]
+        for title, url in links
+    ]
+    fail_buttons.append([InlineKeyboardButton("✅ I've Joined — Verify", callback_data="verify_force_sub")])
+    fail_markup = InlineKeyboardMarkup(fail_buttons)
+    fail_text = (
+        "❌ **Not Verified Yet**\n\n"
+        f"📢 You still need to join **{count}** channel{'s' if count != 1 else ''}.\n\n"
+        "👇 **Join the remaining channels below, then tap Verify again:**"
+    )
     try:
-        await callback_query.message.edit_text(
-            "You haven't joined all channels yet.",
-            reply_markup=getattr(callback_query.message, "reply_markup", None),
-        )
+        await callback_query.message.edit_text(fail_text, reply_markup=fail_markup)
     except MessageNotModified:
         pass
     except Exception:
         pass
-    await callback_query.answer("Please join the required channels first.", show_alert=True)
+    await callback_query.answer("⚠️ Please join all required channels first.", show_alert=True)
 
 
 @bot.on_callback_query(filters.regex("^stats$"))
