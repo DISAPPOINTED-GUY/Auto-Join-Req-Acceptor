@@ -1,6 +1,6 @@
 from armada.__init__ import InlineKeyboardButton, InlineKeyboardMarkup, bot, filters
 from armada.utils.access_gate import enforce_access
-from armada.resources.others import HELP_MAIN_TEXT
+from armada.resources.texts.others import HELP_MAIN_TEXT
 
 
 def _help_main_keyboard() -> InlineKeyboardMarkup:

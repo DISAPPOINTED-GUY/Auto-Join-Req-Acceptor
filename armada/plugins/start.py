@@ -1,7 +1,7 @@
 from armada.__init__ import InlineKeyboardButton, InlineKeyboardMarkup, bot, filters
 from armada.utils.access_gate import enforce_access
 from armada.database.users import update_last_active
-from armada.resources.others import *
+from armada.resources.texts.others import *
 from armada.utils.image_loader import send_image
 from armada.utils.formatters import safe_caption
 

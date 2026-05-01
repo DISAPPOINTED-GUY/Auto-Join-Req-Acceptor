@@ -10,7 +10,7 @@ from armada.database.system import increment_total_accepted
 from armada.utils.channel_logger import check_and_log_milestone
 from armada.utils.formatters import format_global_stats, format_user_stats
 from armada.database.users import update_last_active
-from armada.resources.others import *
+from armada.resources.texts.others import *
 from armada.utils.channel_utils import resolve_owner_id
 from pyrogram.errors import MessageNotModified
 

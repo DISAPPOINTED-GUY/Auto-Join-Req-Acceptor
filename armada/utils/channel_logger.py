@@ -7,7 +7,7 @@ from armada.database.channels import (
 )
 from armada.database.user_channels import get_user_channels
 from armada.utils.channel_utils import classify_channel, get_channel_member_count
-from armada.resources.others import MILESTONES
+from armada.resources.texts.others import MILESTONES
 
 
 
