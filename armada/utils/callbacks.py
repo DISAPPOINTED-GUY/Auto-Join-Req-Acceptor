@@ -504,3 +504,37 @@ async def notif_on_callback(client, callback_query):
             pass
 
     await callback_query.answer()
+
+
+@bot.on_callback_query(filters.regex(r"^notif_off$"))
+async def notif_off_callback(client, callback_query):
+    if not await enforce_access(client, callback_query):
+        return
+
+    user = getattr(callback_query, "from_user", None)
+    if not user:
+        await callback_query.answer()
+        return
+
+    try:
+        channels = await get_user_channels(int(user.id))
+        for channel in channels or []:
+            channel_id = channel.get("channel_id")
+            if channel_id is None:
+                continue
+            await set_paused_notifications(int(channel_id), False)
+    except Exception:
+        logger.warning("[NOTIF_OFF] failed for user=%s", int(user.id), exc_info=True)
+
+    try:
+        await callback_query.message.edit_text("🔕 Notifications disabled successfully.\n\nYou can re-enable them anytime using /notifications")
+    except Exception:
+        try:
+            chat = getattr(callback_query.message, "chat", None)
+            chat_id = getattr(chat, "id", None)
+            if chat_id is not None:
+                await client.send_message(int(chat_id), "🔕 Notifications disabled successfully.\n\nYou can re-enable them anytime using /notifications")
+        except Exception:
+            pass
+
+    await callback_query.answer()

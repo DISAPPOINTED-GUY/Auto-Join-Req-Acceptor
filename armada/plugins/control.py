@@ -265,7 +265,8 @@ async def notifications_command(client, message):
 	if not user:
 		return
 
-	if not await _notifications_enabled_for_user(int(user.id)):
+	enabled = await _notifications_enabled_for_user(int(user.id))
+	if not enabled:
 		keyboard = InlineKeyboardMarkup([[InlineKeyboardButton("🔔 Turn On Notifications", callback_data="notif_on")]])
 		await message.reply(
 			"**🔕 Notifications are currently disabled.**\n\nEnable them to receive join request alerts.",
@@ -273,7 +274,9 @@ async def notifications_command(client, message):
 		)
 		return
 
-	await message.reply("**🔔 Notifications are currently enabled.**")
+	# Notifications currently enabled for all channels -> offer to turn them off
+	keyboard = InlineKeyboardMarkup([[InlineKeyboardButton("🔕 Turn Off Notifications", callback_data="notif_off")]])
+	await message.reply("**🔔 Notifications are currently enabled.**", reply_markup=keyboard)
 
 
 @bot.on_callback_query(filters.regex(r"^(?:nav_)?(accept|acceptall|pause|resume):-?\d+$"))
