@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 
 from armada.__init__ import FORCE_SUB_CHANNELS, InlineKeyboardButton, InlineKeyboardMarkup, async_user_state_collection, logger
 from pymongo.errors import DuplicateKeyError
-from pyrogram.errors import MessageNotModified
+from pyrogram.errors import MessageNotModified, UserNotParticipant
 
 
 _FORCE_SUB_PROMPT_WINDOW_SECONDS = 45
@@ -22,16 +22,17 @@ async def check_force_sub(client, user_id: int) -> bool:
 	if not FORCE_SUB_CHANNELS:
 		return True
 
-	valid_statuses = {"member", "administrator", "creator"}
+	valid_statuses = {"member", "administrator", "owner"}
 	for channel in FORCE_SUB_CHANNELS:
 		try:
 			member = await client.get_chat_member(channel, int(user_id))
-			status = str(member.status).lower()
-			if status not in valid_statuses:
+			if member.status.value not in valid_statuses:
 				return False
+		except UserNotParticipant:
+			return False
 		except Exception as exc:
 			logger.warning(f"Force-sub check failed for channel {channel}: {exc}")
-			continue
+			return False
 
 	return True
 
