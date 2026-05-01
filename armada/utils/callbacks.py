@@ -14,6 +14,7 @@ from armada.resources.texts.others import *
 from armada.utils.channel_utils import resolve_owner_id
 from pyrogram.errors import MessageNotModified
 from armada.database.user_channels import get_user_channels
+from armada.database.channels import ensure_channel_record
 
 
 
@@ -162,11 +163,76 @@ async def _normalize_channels_for_ui(user_id: int, client=None) -> list[dict]:
                 channel_name = None
 
         if not channel_name:
-            channel_name = str(ch_id)
+            channel_name = "Unknown Channel"
 
         normalized.append({"id": ch_id, "name": str(channel_name)})
 
     return normalized
+
+
+async def resolve_channel_display_name(channel_id: int, user_id: int | None = None, client=None) -> str:
+    """Resolve a human-readable channel name for UI.
+
+    Priority:
+    1. `channels` collection `channel_title`
+    2. user's `active_users.channels[].channel_name`
+    3. live `client.get_chat()` title (and persist to `channels` + per-user mapping if possible)
+    4. fallback to stringified `channel_id`
+    """
+    channel_name = None
+
+    try:
+        ch_doc = await get_channel(int(channel_id))
+        if ch_doc:
+            channel_name = ch_doc.get("channel_title")
+            if _looks_like_link(channel_name):
+                channel_name = None
+    except Exception:
+        channel_name = None
+
+    # Check per-user stored name if caller provided user_id
+    if not channel_name and user_id is not None:
+        try:
+            doc = await active_users_collection.find_one(
+                {"user_id": int(user_id), "channels.channel_id": int(channel_id)},
+                {"_id": 0, "channels.$": 1},
+            )
+            if doc:
+                channels = doc.get("channels") or []
+                if channels:
+                    candidate = channels[0].get("channel_name") or channels[0].get("name")
+                    if candidate and not _looks_like_link(candidate):
+                        channel_name = str(candidate)
+        except Exception:
+            channel_name = None
+
+    # Live fetch as last resort
+    if not channel_name and client is not None:
+        try:
+            chat = await client.get_chat(int(channel_id))
+            candidate = getattr(chat, "title", None) or getattr(chat, "username", None)
+            if candidate and not _looks_like_link(candidate):
+                channel_name = str(candidate)
+                # Persist to channels collection (single source of truth)
+                try:
+                    await ensure_channel_record(int(channel_id), channel_title=channel_name)
+                except Exception:
+                    pass
+                # Also persist to per-user mapping if user_id provided
+                if user_id is not None:
+                    try:
+                        from armada.database.active_users import set_channel_name
+
+                        await set_channel_name(int(user_id), int(channel_id), channel_name)
+                    except Exception:
+                        pass
+        except Exception:
+            channel_name = None
+
+    if not channel_name:
+        channel_name = "Unknown Channel"
+
+    return str(channel_name)
 
 
 async def generate_channel_selection(user_id: int, action: str, page: int = 1, client=None):

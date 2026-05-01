@@ -1,5 +1,5 @@
 from armada.__init__ import InlineKeyboardButton, InlineKeyboardMarkup, bot, filters, logger
-from armada.utils.callbacks import generate_channel_selection
+from armada.utils.callbacks import generate_channel_selection, resolve_channel_display_name
 from armada.database.active_users import set_status as set_channel_status
 from armada.database.pending_paused import clear_channel as clear_pending_channel, get_pending_users, remove_pending_user, get_pending_count
 from armada.__init__ import async_user_state_collection
@@ -37,16 +37,7 @@ async def _resolve_target_channel(client, message, channel_input: str | None) ->
 		await message.reply(reason)
 		return None
 
-	channel_name = str(channel_id)
-	try:
-		chat = await client.get_chat(channel_id)
-		channel_name = (
-			getattr(chat, "title", None)
-			or getattr(chat, "username", None)
-			or str(channel_id)
-		)
-	except Exception:
-		channel_name = str(channel_id)
+	channel_name = await resolve_channel_display_name(channel_id, user_id=int(user.id), client=client)
 
 	return int(channel_id), str(channel_name)
 
@@ -387,12 +378,7 @@ async def acceptall_selection_callback(client, callback_query):
 	accepted = await _accept_pending_users(client, channel_id, pending_users, None)
 
 	# Resolve channel name for response
-	channel_name = str(channel_id)
-	try:
-		chat = await client.get_chat(channel_id)
-		channel_name = getattr(chat, "title", None) or getattr(chat, "username", None) or channel_name
-	except Exception:
-		channel_name = str(channel_id)
+	channel_name = await resolve_channel_display_name(channel_id, user_id=int(user.id), client=client)
 
 	if accepted <= 0:
 		logger.info("[CONTROL] user=%s channel=%s action=acceptall result=no_pending_users", int(user.id), channel_id)
@@ -512,12 +498,7 @@ async def nav_acceptall_callback(client, callback_query):
 		logger.info("[CONTROL] user=%s channel=%s action=pause result=success", user_id, channel_id)
 
 		# Resolve channel name for response
-		channel_name = str(channel_id)
-		try:
-			chat = await client.get_chat(channel_id)
-			channel_name = getattr(chat, "title", None) or getattr(chat, "username", None) or channel_name
-		except Exception:
-			channel_name = str(channel_id)
+		channel_name = await resolve_channel_display_name(channel_id, user_id=int(user.id), client=client)
 
 		# Edit message to confirmation and show Resume button
 		resume_kb = InlineKeyboardMarkup([[InlineKeyboardButton("▶ Resume Channel", callback_data=f"resume:{channel_id}")]])
@@ -627,12 +608,7 @@ async def nav_acceptall_callback(client, callback_query):
 		logger.info("[CONTROL] user=%s channel=%s action=resume result=success", user_id, channel_id)
 
 		# Resolve channel name for response
-		channel_name = str(channel_id)
-		try:
-			chat = await client.get_chat(channel_id)
-			channel_name = getattr(chat, "title", None) or getattr(chat, "username", None) or channel_name
-		except Exception:
-			channel_name = str(channel_id)
+		channel_name = await resolve_channel_display_name(channel_id, user_id=int(user.id), client=client)
 
 		pause_kb = InlineKeyboardMarkup([[InlineKeyboardButton("⏸ Pause Channel", callback_data=f"pause:{channel_id}")]])
 		text = (

@@ -3,7 +3,7 @@ from armada.utils.auth import is_emperor, verify_active_user
 from armada.utils.access_gate import enforce_access
 from armada.utils.stats_helper import get_user_stats
 from armada.utils.formatters import format_user_stats
-from armada.utils.callbacks import generate_channel_selection
+from armada.utils.callbacks import generate_channel_selection, resolve_channel_display_name
 from armada.database.user_channels import get_user_channels
 
 
@@ -12,9 +12,7 @@ from armada.database.user_channels import get_user_channels
 # =========================
 @bot.on_message(filters.private & filters.command("stats"))
 async def stats_command(client, message):
-    if not await enforce_access(client, message):
-        return
-
+    # Stats should be accessible; do not block response with enforce_access
     user = getattr(message, "from_user", None)
     if not user:
         return
@@ -105,20 +103,8 @@ async def stats_channel_callback(client, callback_query):
         pass
     status = str(channel_entry.get("status", "active") or "active").capitalize()
 
-    # Resolve channel display name
-    channel_name = str(channel_id)
-    try:
-        chat = await client.get_chat(channel_id)
-        channel_name = getattr(chat, "title", None) or getattr(chat, "username", None) or channel_name
-        # If the active_users mapping lacks a stored name, persist this resolved name for consistency
-        try:
-            from armada.database.active_users import set_channel_name
-
-            await set_channel_name(user_id, channel_id, channel_name)
-        except Exception:
-            pass
-    except Exception:
-        channel_name = str(channel_id)
+    # Resolve channel display name (use DB first, then live fetch and persist)
+    channel_name = await resolve_channel_display_name(channel_id, user_id=user_id, client=client)
 
     text = (
         "📊 <b>Channel Stats</b>\n\n"

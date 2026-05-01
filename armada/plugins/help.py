@@ -15,7 +15,5 @@ def _help_main_keyboard() -> InlineKeyboardMarkup:
 
 @bot.on_message(filters.private & filters.command("help"))
 async def help_command(client, message):
-	if not await enforce_access(client, message):
-		return
-
+	# Help should always be accessible; do not gate behind enforce_access
 	await message.reply(HELP_MAIN_TEXT, reply_markup=_help_main_keyboard())
