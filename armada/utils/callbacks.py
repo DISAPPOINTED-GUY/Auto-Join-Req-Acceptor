@@ -4,7 +4,7 @@ from armada.utils.access_gate import enforce_access
 from armada.utils.force_sub import check_force_sub, clear_force_sub_prompt
 from armada.utils.stats_helper import get_global_stats, get_user_stats
 from armada.database.pending_paused import update_last_ping_time, get_pending_users, remove_pending_user, get_channel_notifications, set_channel_notifications as set_paused_notifications, can_ping_again
-from armada.database.channels import get_channel, increment_channel_accept_count, resolve_channel_name
+from armada.database.channels import get_channel, increment_channel_accept_count
 from armada.database.active_users import increment_accept
 from armada.database.system import increment_total_accepted
 from armada.utils.channel_logger import check_and_log_milestone
@@ -13,8 +13,6 @@ from armada.database.users import update_last_active
 from armada.resources.texts.others import *
 from armada.utils.channel_utils import resolve_owner_id
 from pyrogram.errors import MessageNotModified
-from armada.database.user_channels import get_user_channels
-from armada.database.channels import ensure_channel_record
 
 
 
@@ -84,207 +82,6 @@ async def _ensure_active_user(client, callback_query) -> bool:
     return await enforce_access(client, callback_query)
 
 
-def _looks_like_link(value: str | None) -> bool:
-    if not value:
-        return False
-    text = str(value).strip().lower()
-    return text.startswith("http://") or text.startswith("https://") or text.startswith("t.me/") or text.startswith("@")
-
-
-async def _normalize_channels_for_ui(user_id: int, client=None) -> list[dict]:
-    """Return normalized channel data for UI rendering.
-
-    Shape: [{"id": int, "name": str}]
-    """
-    raw_channels = []
-    try:
-        # Preferred source abstraction
-        raw_channels = await get_user_channels(int(user_id)) or []
-    except Exception:
-        raw_channels = []
-
-    if not raw_channels:
-        # Fallback direct source from active_users document when accessor fails
-        try:
-            doc = await active_users_collection.find_one(
-                {"user_id": int(user_id)},
-                {"_id": 0, "channels": 1},
-            )
-            raw_channels = (doc or {}).get("channels") or []
-        except Exception:
-            raw_channels = []
-
-    normalized: list[dict] = []
-    seen_ids: set[int] = set()
-
-    for ch in raw_channels:
-        if not isinstance(ch, dict):
-            continue
-
-        ch_id = ch.get("channel_id") or ch.get("id")
-        try:
-            ch_id = int(ch_id)
-        except Exception:
-            continue
-
-        if ch_id in seen_ids:
-            continue
-        seen_ids.add(ch_id)
-
-        # Priority: stored name -> channels collection title -> live chat title -> id fallback
-        channel_name = ch.get("channel_name") or ch.get("name")
-        if _looks_like_link(channel_name):
-            channel_name = None
-
-        if not channel_name:
-            try:
-                ch_doc = await get_channel(ch_id)
-                if ch_doc:
-                    channel_name = ch_doc.get("channel_title")
-                    if _looks_like_link(channel_name):
-                        channel_name = None
-            except Exception:
-                channel_name = None
-
-        if not channel_name:
-            # Use centralized resolver which checks DB then live fetches and caches
-            try:
-                channel_name = await resolve_channel_name(client, ch_id)
-                if _looks_like_link(channel_name):
-                    channel_name = None
-                # Persist per-user mapping when available
-                if channel_name and user_id is not None:
-                    try:
-                        from armada.database.active_users import set_channel_name
-
-                        await set_channel_name(int(user_id), ch_id, channel_name)
-                    except Exception:
-                        pass
-            except Exception:
-                channel_name = None
-
-        if not channel_name:
-            # Final fallback — prefer a generic label instead of raw ID
-            channel_name = await resolve_channel_name(None, ch_id)
-
-        normalized.append({"id": ch_id, "name": str(channel_name)})
-
-    return normalized
-
-
-async def resolve_channel_display_name(channel_id: int, user_id: int | None = None, client=None) -> str:
-    """Resolve a human-readable channel name for UI.
-
-    Priority:
-    1. `channels` collection `channel_title`
-    2. user's `active_users.channels[].channel_name`
-    3. live `client.get_chat()` title (and persist to `channels` + per-user mapping if possible)
-    4. fallback to stringified `channel_id`
-    """
-    channel_name = None
-
-    try:
-        ch_doc = await get_channel(int(channel_id))
-        if ch_doc:
-            channel_name = ch_doc.get("channel_title")
-            if _looks_like_link(channel_name):
-                channel_name = None
-    except Exception:
-        channel_name = None
-
-    # Check per-user stored name if caller provided user_id
-    if not channel_name and user_id is not None:
-        try:
-            doc = await active_users_collection.find_one(
-                {"user_id": int(user_id), "channels.channel_id": int(channel_id)},
-                {"_id": 0, "channels.$": 1},
-            )
-            if doc:
-                channels = doc.get("channels") or []
-                if channels:
-                    candidate = channels[0].get("channel_name") or channels[0].get("name")
-                    if candidate and not _looks_like_link(candidate):
-                        channel_name = str(candidate)
-        except Exception:
-            channel_name = None
-
-    # Live fetch as last resort
-    if not channel_name and client is not None:
-        try:
-            chat = await client.get_chat(int(channel_id))
-            candidate = getattr(chat, "title", None) or getattr(chat, "username", None)
-            if candidate and not _looks_like_link(candidate):
-                channel_name = str(candidate)
-                # Persist to channels collection (single source of truth)
-                try:
-                    await ensure_channel_record(int(channel_id), channel_title=channel_name)
-                except Exception:
-                    pass
-                # Also persist to per-user mapping if user_id provided
-                if user_id is not None:
-                    try:
-                        from armada.database.active_users import set_channel_name
-
-                        await set_channel_name(int(user_id), int(channel_id), channel_name)
-                    except Exception:
-                        pass
-        except Exception:
-            channel_name = None
-
-    if not channel_name:
-        channel_name = "Unknown Channel"
-
-    return str(channel_name)
-
-
-async def generate_channel_selection(user_id: int, action: str, page: int = 1, client=None):
-    """Generate paginated InlineKeyboardMarkup and message text for user's channels.
-
-    - `action` is the base action name used in callbacks (e.g. 'acceptall', 'pause', 'resume').
-    - Navigation callback data will be `nav_{action}:{page_number}`.
-
-    Returns: (text:str, reply_markup:InlineKeyboardMarkup)
-    """
-    per_page = 5
-    channels = await _normalize_channels_for_ui(int(user_id), client=client)
-
-    if not channels:
-        text = "⚠️ No channels found.\n➕ Add me to a group/channel to begin."
-        keyboard = InlineKeyboardMarkup(
-            [
-                [InlineKeyboardButton("➕ Add Me To Channel", url="https://t.me/Auto_Accept_Join_Requestsss_Bot?startchannel=Cyberlegends_Network&admin=invite_users+manage_chat")],
-                [InlineKeyboardButton("➕ Add Me To Group", url="https://t.me/Auto_Accept_Join_Requestsss_Bot?startgroup=Cyberlegends_Network&admin=invite_users+manage_chat")],
-            ]
-        )
-        return text, keyboard
-
-    total = len(channels)
-    max_page = (total + per_page - 1) // per_page
-    page = max(1, min(page, max_page))
-    start = (page - 1) * per_page
-    end = start + per_page
-
-    buttons = []
-    for ch in channels[start:end]:
-        ch_id = int(ch.get("id"))
-        channel_name = str(ch.get("name") or str(ch_id))
-        label = f"📢 {channel_name}"
-        buttons.append([InlineKeyboardButton(label, callback_data=f"{action}:{ch_id}")])
-
-    # Navigation
-    nav_row = []
-    if page > 1:
-        nav_row.append(InlineKeyboardButton("⬅ Prev", callback_data=f"nav_{action}:{page-1}"))
-    if end < total:
-        nav_row.append(InlineKeyboardButton("Next ➡", callback_data=f"nav_{action}:{page+1}"))
-    if nav_row:
-        buttons.append(nav_row)
-
-    keyboard = InlineKeyboardMarkup(buttons)
-    text = "📡 Select a channel:"
-    return text, keyboard
-
-
 @bot.on_callback_query(filters.regex("^verify_force_sub$"))
 async def verify_force_sub_callback(client, callback_query):
     if not await enforce_access(client, callback_query):
@@ -338,12 +135,7 @@ async def verify_force_sub_callback(client, callback_query):
 # Source Code Inline
 @bot.on_callback_query(filters.regex("^stats:global$"))
 async def stats_global_callback(client, callback_query):
-    try:
-        logger.info("[STATS_GLOBAL_CB] invoked data=%s user=%s", getattr(callback_query, 'data', None), getattr(callback_query, 'from_user', None).id if getattr(callback_query, 'from_user', None) else None)
-    except Exception:
-        pass
     if not await enforce_access(client, callback_query):
-        logger.info("[STATS_GLOBAL_CB] enforce_access denied for %s", getattr(callback_query, 'data', None))
         return
 
     user = getattr(callback_query, "from_user", None)
@@ -362,12 +154,7 @@ async def stats_global_callback(client, callback_query):
 
 @bot.on_callback_query(filters.regex("^stats:personal$"))
 async def stats_personal_callback(client, callback_query):
-    try:
-        logger.info("[STATS_PERSONAL_CB] invoked data=%s user=%s", getattr(callback_query, 'data', None), getattr(callback_query, 'from_user', None).id if getattr(callback_query, 'from_user', None) else None)
-    except Exception:
-        pass
     if not await enforce_access(client, callback_query):
-        logger.info("[STATS_PERSONAL_CB] enforce_access denied for %s", getattr(callback_query, 'data', None))
         return
 
     user = getattr(callback_query, "from_user", None)

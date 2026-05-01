@@ -25,7 +25,7 @@ async def _is_emperor_user(message) -> bool:
 	return await is_emperor(int(user.id))
 
 
-@bot.on_message(filters.private & filters.command("broadcast"))
+@bot.on_message(filters.command("broadcast"))
 async def broadcast_command(client, message):
 	global LOCAL_BROADCAST_RUNNING
 	if not await enforce_access(client, message):
@@ -72,7 +72,7 @@ async def broadcast_command(client, message):
 		LOCAL_BROADCAST_RUNNING = False
 
 
-@bot.on_message(filters.private & filters.command("active_broadcast"))
+@bot.on_message(filters.command("active_broadcast"))
 async def active_broadcast_command(client, message):
 	global LOCAL_BROADCAST_RUNNING
 	if not await enforce_access(client, message):
@@ -119,7 +119,7 @@ async def active_broadcast_command(client, message):
 		LOCAL_BROADCAST_RUNNING = False
 
 
-@bot.on_message(filters.private & filters.command("stop"))
+@bot.on_message(filters.command("stop"))
 async def stop_broadcast_command(client, message):
 	global LOCAL_BROADCAST_RUNNING
 	if not await enforce_access(client, message):

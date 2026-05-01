@@ -1,6 +1,9 @@
 from datetime import datetime, timezone
 
-from armada.__init__ import active_users_collection
+def _get_collection():
+	from armada.__init__ import active_users_collection
+
+	return active_users_collection
 
 
 
@@ -12,12 +15,14 @@ async def _ensure_indexes() -> None:
 	if _index_ready:
 		return
 
+	active_users_collection = _get_collection()
 	await active_users_collection.create_index("user_id", unique=True)
 	_index_ready = True
 
 
 async def _ensure_user_doc(user_id: int) -> None:
 	await _ensure_indexes()
+	active_users_collection = _get_collection()
 	await active_users_collection.update_one(
 		{"user_id": int(user_id)},
 		{"$setOnInsert": {"user_id": int(user_id), "channels": []}},
@@ -25,13 +30,13 @@ async def _ensure_user_doc(user_id: int) -> None:
 	)
 
 
-async def add_channel(user_id: int, channel_id: int, link: str, channel_title: str | None = None, channel_username: str | None = None) -> None:
+async def add_channel(user_id: int, channel_id: int, link: str) -> None:
 	await _ensure_user_doc(user_id)
+	active_users_collection = _get_collection()
 	now = datetime.now(timezone.utc)
 	channel = {
 		"channel_id": int(channel_id),
 		"channel_link": str(link),
-		"channel_name": str(channel_title) if channel_title else None,
 		"accepted_count": 0,
 		"accepted_today": 0,
 		"status": "active",
@@ -52,6 +57,7 @@ async def add_channel(user_id: int, channel_id: int, link: str, channel_title: s
 
 async def remove_channel(user_id: int, channel_id: int) -> None:
 	await _ensure_user_doc(user_id)
+	active_users_collection = _get_collection()
 	await active_users_collection.update_one(
 		{"user_id": int(user_id)},
 		{"$pull": {"channels": {"channel_id": int(channel_id)}}},
@@ -62,6 +68,7 @@ async def remove_channel(user_id: int, channel_id: int) -> None:
 
 async def increment_accept(user_id: int, channel_id: int) -> None:
 	await _ensure_user_doc(user_id)
+	active_users_collection = _get_collection()
 	await active_users_collection.update_one(
 		{"user_id": int(user_id), "channels.channel_id": int(channel_id)},
 		{
@@ -73,14 +80,6 @@ async def increment_accept(user_id: int, channel_id: int) -> None:
 		},
 		upsert=False,
 	)
-	# Record detailed accept event for accurate "accepted today" computations
-	try:
-		from armada.database.acceptance_events import record_accept
-
-		await record_accept(channel_id, user_id)
-	except Exception:
-		# don't block main flow on logging failures
-		pass
 
 
 async def set_status(user_id: int, channel_id: int, status: str) -> None:
@@ -88,6 +87,7 @@ async def set_status(user_id: int, channel_id: int, status: str) -> None:
 	if status not in {"active", "paused"}:
 		raise ValueError("status must be 'active' or 'paused'")
 
+	active_users_collection = _get_collection()
 	await active_users_collection.update_one(
 		{"user_id": int(user_id), "channels.channel_id": int(channel_id)},
 		{"$set": {"channels.$.status": status}},
@@ -96,6 +96,7 @@ async def set_status(user_id: int, channel_id: int, status: str) -> None:
 
 
 async def cleanup_user_if_empty(user_id: int):
+	active_users_collection = _get_collection()
 	doc = await active_users_collection.find_one({"user_id": int(user_id)})
 
 	if doc and len(doc.get("channels", [])) == 0:
@@ -104,12 +105,14 @@ async def cleanup_user_if_empty(user_id: int):
 
 async def get_total_active_users() -> int:
 	await _ensure_indexes()
+	active_users_collection = _get_collection()
 	return await active_users_collection.count_documents({})
 
 
 async def get_channel_status(user_id: int, channel_id: int) -> str | None:
 	await _ensure_indexes()
 	try:
+		active_users_collection = _get_collection()
 		doc = await active_users_collection.find_one(
 			{"user_id": int(user_id), "channels.channel_id": int(channel_id)},
 			{"_id": 0, "channels.$": 1},
@@ -124,6 +127,7 @@ async def get_channel_status(user_id: int, channel_id: int) -> str | None:
 	except Exception:
 		return None
 async def remove_user_if_no_channels(user_id: int) -> None:
+	active_users_collection = _get_collection()
 	doc = await active_users_collection.find_one(
 		{"user_id": int(user_id)},
 		{"channels": 1},
@@ -134,17 +138,4 @@ async def remove_user_if_no_channels(user_id: int) -> None:
 
 	if not doc.get("channels"):
 		await active_users_collection.delete_one({"user_id": int(user_id)})
-
-
-async def set_channel_name(user_id: int, channel_id: int, channel_name: str) -> None:
-	"""Update stored channel_name for a user's channel mapping."""
-	await _ensure_user_doc(user_id)
-	try:
-		await active_users_collection.update_one(
-			{"user_id": int(user_id), "channels.channel_id": int(channel_id)},
-			{"$set": {"channels.$.channel_name": str(channel_name)}},
-			upsert=False,
-		)
-	except Exception:
-		pass
 

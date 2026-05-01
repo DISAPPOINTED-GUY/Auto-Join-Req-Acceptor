@@ -74,7 +74,7 @@ def format_user_stats(data) -> str:
 
 	if sorted_channels:
 		top_channel = sorted_channels[0]
-		top_name = (top_channel or {}).get("channel_name") or "Channel"
+		top_name = (top_channel or {}).get("channel_name") or "Unknown Channel"
 		top_accepted = _as_int((top_channel or {}).get("accepted_count", 0))
 		lines.extend(
 			[
@@ -89,7 +89,7 @@ def format_user_stats(data) -> str:
 
 		for channel in sorted_channels:
 			channel = channel or {}
-			channel_name = channel.get("channel_name") or "Channel"
+			channel_name = channel.get("channel_name") or "Unknown Channel"
 			channel_link = channel.get("channel_link") or "N/A"
 			accepted_count = _as_int(channel.get("accepted_count", 0))
 			accepted_today = _as_int(channel.get("accepted_today", 0))
