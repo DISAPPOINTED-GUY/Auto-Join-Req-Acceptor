@@ -97,8 +97,11 @@ async def _ensure_active_user(client, callback_query) -> bool:
 
 @bot.on_callback_query(filters.regex("^verify_force_sub$"))
 async def verify_force_sub_callback(client, callback_query):
-    if not await enforce_access(client, callback_query):
-        return
+    # NOTE: enforce_access is intentionally NOT called here.
+    # This handler IS the force-sub verification endpoint; calling enforce_access
+    # would cause it to silently return False (without answering the callback query)
+    # whenever the user hasn't joined yet, leaving Telegram's loading spinner stuck
+    # forever and giving the user no visual feedback at all.
 
     user = getattr(callback_query, "from_user", None)
     if not user:
@@ -106,6 +109,7 @@ async def verify_force_sub_callback(client, callback_query):
         return
 
     user_id = int(user.id)
+    logger.info("Force-sub verify triggered by user %d", user_id)
 
     if user_id in EMPERORS:
         await clear_force_sub_prompt(user_id)
@@ -125,6 +129,7 @@ async def verify_force_sub_callback(client, callback_query):
         return
 
     if await check_force_sub(client, user_id):
+        logger.info("Force-sub verified successfully for user %d", user_id)
         await clear_force_sub_prompt(user_id)
         await _safe_delete_message(callback_query)
         await _safe_send_message(
@@ -135,6 +140,7 @@ async def verify_force_sub_callback(client, callback_query):
         await callback_query.answer("Verified")
         return
 
+    logger.info("Force-sub check failed (channels not joined) for user %d", user_id)
     try:
         await callback_query.message.edit_text(
             "You haven't joined all channels yet.",
