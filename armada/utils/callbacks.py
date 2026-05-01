@@ -5,7 +5,7 @@ from armada.utils.force_sub import check_force_sub, clear_force_sub_prompt
 from armada.utils.stats_helper import get_global_stats, get_user_stats
 from armada.database.pending_paused import update_last_ping_time, get_pending_users, remove_pending_user, get_channel_notifications, set_channel_notifications as set_paused_notifications, can_ping_again
 from armada.database.channels import get_channel, increment_channel_accept_count
-from armada.database.active_users import increment_accept
+from armada.database.active_users import increment_accept, get_user_notifications_enabled, set_user_notifications_enabled
 from armada.database.system import increment_total_accepted
 from armada.database.messaged_users import remove_messaged_user
 from armada.database.users import add_user
@@ -305,6 +305,12 @@ async def paused_ping_user_callback(client, callback_query):
             await callback_query.answer("⚠️ Unable to notify admin. Please wait.", show_alert=True)
             return
 
+        # Check 5: Does the owner have notifications globally enabled?
+        if not await get_user_notifications_enabled(owner_id):
+            logger.warning("[PAUSE_PING] user=%s channel=%s check=owner_notifications result=disabled owner=%s", target_user_id, channel_id, owner_id)
+            await callback_query.answer()
+            return
+
         # ==== PRE-FLIGHT CHECK: Re-verify critical state before sending ====
         
         # Re-check pending status (state might have changed)
@@ -511,7 +517,12 @@ async def notif_on_callback(client, callback_query):
         return
 
     try:
-        channels = await get_user_channels(int(user.id))
+        user_id = int(user.id)
+        # Set global notification preference
+        await set_user_notifications_enabled(user_id, True)
+        
+        # Also enable notifications for all channels
+        channels = await get_user_channels(user_id)
         for channel in channels or []:
             channel_id = channel.get("channel_id")
             if channel_id is None:
@@ -545,7 +556,12 @@ async def notif_off_callback(client, callback_query):
         return
 
     try:
-        channels = await get_user_channels(int(user.id))
+        user_id = int(user.id)
+        # Set global notification preference
+        await set_user_notifications_enabled(user_id, False)
+        
+        # Also disable notifications for all channels
+        channels = await get_user_channels(user_id)
         for channel in channels or []:
             channel_id = channel.get("channel_id")
             if channel_id is None:

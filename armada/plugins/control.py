@@ -1,5 +1,5 @@
 from armada.__init__ import InlineKeyboardButton, InlineKeyboardMarkup, async_user_state_collection, bot, filters, logger
-from armada.database.active_users import set_status as set_channel_status
+from armada.database.active_users import set_status as set_channel_status, get_user_notifications_enabled
 from armada.database.pending_paused import clear_channel as clear_pending_channel, get_channel_notifications, get_pending_users, remove_pending_user
 from armada.database.user_channels import get_user_channels as get_user_channels_data
 from armada.utils.access_gate import enforce_access
@@ -268,6 +268,11 @@ async def _process_accept_queue(client, channel_id: int, requested: int | None =
 
 
 async def _notifications_enabled_for_user(client, user_id: int) -> bool:
+	# Check global user notification preference first
+	if not await get_user_notifications_enabled(user_id):
+		return False
+	
+	# Then check if all channels have notifications enabled
 	channels = await _get_normalized_user_channels(client, user_id)
 	if not channels:
 		return True

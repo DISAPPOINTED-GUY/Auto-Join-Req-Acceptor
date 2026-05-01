@@ -4,7 +4,7 @@ from armada.__init__ import InlineKeyboardButton, InlineKeyboardMarkup, bot, log
 from armada.database.active_users import add_channel, increment_accept
 from armada.database.dm_dedupe import should_send_dm
 from armada.database.messaged_users import add_messaged_user
-from armada.database.channels import increment_channel_accept_count
+from armada.database.channels import increment_channel_accept_count, ensure_channel_record
 from armada.database.system import increment_total_accepted
 from armada.database.pending_paused import add_pending_user
 from pyrogram import filters
