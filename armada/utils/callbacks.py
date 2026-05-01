@@ -4,7 +4,7 @@ from armada.utils.access_gate import enforce_access
 from armada.utils.force_sub import check_force_sub, clear_force_sub_prompt
 from armada.utils.stats_helper import get_global_stats, get_user_stats
 from armada.database.pending_paused import update_last_ping_time, get_pending_users, remove_pending_user, get_channel_notifications, set_channel_notifications as set_paused_notifications, can_ping_again
-from armada.database.channels import get_channel, increment_channel_accept_count
+from armada.database.channels import get_channel, increment_channel_accept_count, resolve_channel_name
 from armada.database.active_users import increment_accept
 from armada.database.system import increment_total_accepted
 from armada.utils.channel_logger import check_and_log_milestone
@@ -146,13 +146,14 @@ async def _normalize_channels_for_ui(user_id: int, client=None) -> list[dict]:
             except Exception:
                 channel_name = None
 
-        if not channel_name and client is not None:
+        if not channel_name:
+            # Use centralized resolver which checks DB then live fetches and caches
             try:
-                chat = await client.get_chat(ch_id)
-                channel_name = getattr(chat, "title", None)
+                channel_name = await resolve_channel_name(client, ch_id)
                 if _looks_like_link(channel_name):
                     channel_name = None
-                if channel_name:
+                # Persist per-user mapping when available
+                if channel_name and user_id is not None:
                     try:
                         from armada.database.active_users import set_channel_name
 
@@ -163,7 +164,8 @@ async def _normalize_channels_for_ui(user_id: int, client=None) -> list[dict]:
                 channel_name = None
 
         if not channel_name:
-            channel_name = "Unknown Channel"
+            # Final fallback — prefer a generic label instead of raw ID
+            channel_name = await resolve_channel_name(None, ch_id)
 
         normalized.append({"id": ch_id, "name": str(channel_name)})
 
@@ -336,7 +338,12 @@ async def verify_force_sub_callback(client, callback_query):
 # Source Code Inline
 @bot.on_callback_query(filters.regex("^stats:global$"))
 async def stats_global_callback(client, callback_query):
+    try:
+        logger.info("[STATS_GLOBAL_CB] invoked data=%s user=%s", getattr(callback_query, 'data', None), getattr(callback_query, 'from_user', None).id if getattr(callback_query, 'from_user', None) else None)
+    except Exception:
+        pass
     if not await enforce_access(client, callback_query):
+        logger.info("[STATS_GLOBAL_CB] enforce_access denied for %s", getattr(callback_query, 'data', None))
         return
 
     user = getattr(callback_query, "from_user", None)
@@ -355,7 +362,12 @@ async def stats_global_callback(client, callback_query):
 
 @bot.on_callback_query(filters.regex("^stats:personal$"))
 async def stats_personal_callback(client, callback_query):
+    try:
+        logger.info("[STATS_PERSONAL_CB] invoked data=%s user=%s", getattr(callback_query, 'data', None), getattr(callback_query, 'from_user', None).id if getattr(callback_query, 'from_user', None) else None)
+    except Exception:
+        pass
     if not await enforce_access(client, callback_query):
+        logger.info("[STATS_PERSONAL_CB] enforce_access denied for %s", getattr(callback_query, 'data', None))
         return
 
     user = getattr(callback_query, "from_user", None)

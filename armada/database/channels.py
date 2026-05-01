@@ -145,6 +145,45 @@ async def get_channel(channel_id: int):
 	)
 
 
+async def resolve_channel_name(client, channel_id: int) -> str:
+	"""Return a human-readable name for `channel_id`.
+
+	Priority:
+	1. `channels_collection.name`
+	2. `channels_collection.channel_title`
+	3. Live fetch via `client.get_chat()` and cache into `name` (and `channel_title`).
+	4. Fallback to `Channel {channel_id}` on error.
+	"""
+	try:
+		doc = await channels_collection.find_one({"channel_id": int(channel_id)})
+		if doc:
+			name = doc.get("name") or doc.get("channel_title") or None
+			if name:
+				return str(name)
+	except Exception:
+		pass
+
+	# Live fetch and cache
+	if client is not None:
+		try:
+			chat = await client.get_chat(int(channel_id))
+			name = getattr(chat, "title", None) or getattr(chat, "username", None)
+			if name:
+				try:
+					await channels_collection.update_one(
+						{"channel_id": int(channel_id)},
+						{"$set": {"name": str(name), "channel_title": str(name)}},
+						upsert=True,
+					)
+				except Exception:
+					pass
+				return str(name)
+		except Exception:
+			pass
+
+	return f"Channel {int(channel_id)}"
+
+
 async def update_channel_milestone_snapshot(
 	channel_id: int,
 	milestone: int,
