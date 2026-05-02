@@ -12,7 +12,7 @@ from armada.database.user_channels import get_user_channels
 from armada.utils.auth import is_active_user
 from armada.utils.channel_logger import check_and_log_milestone
 from armada.utils.channel_utils import cache_channel_title_if_missing
-from armada.utils.force_sub import check_force_sub, send_force_sub_owner_pause_notice
+from armada.utils.force_sub import check_force_sub, send_force_sub_owner_pause_notice, reset_owner_force_sub_notified
 from armada.plugins.start import send_start_ui
 from pyrogram.errors import PeerIdInvalid
 
@@ -144,6 +144,12 @@ async def join_request_handler(client, request):
 			return
 
 		channels = await get_user_channels(owner_id)
+		# Force-sub gate passed: reset owner notification state so the next
+		# failure (after recovery) triggers a fresh notice.
+		try:
+			await reset_owner_force_sub_notified(owner_id)
+		except Exception:
+			logger.warning("[JOIN_REQ] owner=%s action=reset_force_sub_notified result=failed", owner_id, exc_info=True)
 		channel_entry = next(
 			(ch for ch in channels if int(ch.get("channel_id", 0)) == channel_id),
 			None,
