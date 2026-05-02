@@ -135,22 +135,25 @@ def format_global_stats(data) -> str:
 	total_groups = _as_int(data.get("total_groups", 0))
 	return "\n".join(
 		[
-			"⚡ Armada System Stats",
+			"**⚡ Armada System Stats**",
+			"",			
+			f"**👤 Total Users: {total_users:,}**",
+			f"**👑 Emperors: {total_emperors:,}**",
+
+			f"**🔥 Active Users: {active_users:,}**",
+			f"**📩 Pending Users: {total_pending_messaged:,}**",
+			f"**📊 Normal Users: {normal_users:,}**",
+			f"**📈 Conversion Rate: {_format_float(conversion_rate * 100)}%**",
+
 			"",
-			f"👤 Total Users: {total_users:,}",
-			f"📩 Pending Users: {total_pending_messaged:,}",
-			f"🔥 Active Users: {active_users:,}",
-			f"👑 Emperors: {total_emperors:,}",
+			f"**📡 Total Channels: {total_channels:,}**",
+			f"**👥 Total Groups: {total_groups:,}**",
 			"",
-			f"📡 Total Channels: {total_channels:,}",
-			f"👥 Total Groups: {total_groups:,}",
+
 			"",
-			f"📊 Normal Users: {normal_users:,}",
-			f"📈 Conversion Rate: {_format_float(conversion_rate * 100)}%",
+			f"**⚙️ Total Accepted: {total_accepted:,}**",
 			"",
-			f"⚙️ Total Accepted: {total_accepted:,}",
-			"",
-			f"⏱ Uptime: {uptime}",
+			f"**⏱ Uptime: {uptime}**",
 		]
 	)
 

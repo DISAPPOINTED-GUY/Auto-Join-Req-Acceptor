@@ -34,17 +34,16 @@ HELP_ADVANCED_TEXT = (
     "`/stats`\n"
     "→ View your channel and system stats\n\n"
     
-    "`/acceptall <channel_id>`\n"
-    "→ Accept all pending join requests\n"
-    "→ Get your channel_id from @ScanIDBot\n\n"
+    "`/acceptall <Select Channel>`\n"
+    "→ Accept all pending join requests\n\n"
     
-    "`/accept <channel_id> <num>`\n"
+    "`/accept <Select Channel>`\n"
     "→ Accept limited requests (example: /accept -1001234567 10)\n\n"
     
-    "`/pause <channel_id>`\n"
+    "`/pause <Select Channel>`\n"
     "→ Stop auto-accept for specific channel\n\n"
     
-    "`/resume <channel_id>`\n"
+    "`/resume <Select Channel>`\n"
     "→ Resume auto-accept system\n\n"
     
     "👑 **Emperor Controls**\n\n"

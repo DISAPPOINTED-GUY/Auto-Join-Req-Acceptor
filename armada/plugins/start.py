@@ -18,26 +18,40 @@ def _build_start_markup():
 
 @bot.on_message(filters.command("start"))
 async def start_command(client, message):
-	if not await enforce_access(client, message):
-		return
+    if not await enforce_access(client, message):
+        return
 
-	if str(getattr(message, "text", "") or "").strip() != "/start":
-		return
+    text = str(getattr(message, "text", "") or "").strip()
 
-	user = getattr(message, "from_user", None)
-	if not user:
-		return
+    # Handle both:
+    # /start
+    # /start something
+    if not text.startswith("/start"):
+        return
 
-	await update_last_active(int(user.id))
+    user = getattr(message, "from_user", None)
+    if not user:
+        return
 
-	
-	# Use robust helper to ensure photo is sent first, fallback to text only on error
-	try:
-		await send_image(client, message.chat.id, text=safe_caption(START_TEXT), reply_markup=_build_start_markup())
-	except Exception:
-		# Last-resort fallback
-		await message.reply(START_TEXT, reply_markup=_build_start_markup())
+    await update_last_active(int(user.id))
 
+    # (optional) extract payload if needed later
+    parts = text.split(maxsplit=1)
+    payload = parts[1] if len(parts) > 1 else None
+
+    # Use robust helper to ensure photo is sent first
+    try:
+        await send_image(
+            client,
+            message.chat.id,
+            text=safe_caption(START_TEXT),
+            reply_markup=_build_start_markup()
+        )
+    except Exception:
+        await message.reply(
+            START_TEXT,
+            reply_markup=_build_start_markup()
+        )
 
 async def send_start_ui(client, chat_id: int | str, text: str | None = None):
 	"""Send the same UI and content as `/start` to `chat_id`.
