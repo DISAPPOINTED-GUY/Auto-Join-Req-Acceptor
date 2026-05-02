@@ -10,8 +10,8 @@ from armada.utils.formatters import safe_caption
 def _build_start_markup():
 	return InlineKeyboardMarkup(
 		[
-			[InlineKeyboardButton("➕ Add Me To Channel", url="https://t.me/Auto_Accept_Join_Requestssbot?startchannel=Cyberlegends_Network&admin=invite_users+manage_chat")],
-			[InlineKeyboardButton("➕ Add Me To Group", url="https://t.me/Auto_Accept_Join_Requestssbot?startgroup=Cyberlegends_Network&admin=invite_users+manage_chat")],
+			[InlineKeyboardButton("➕ Add Me To Channel", url="https://t.me/JoinRequestAcceptorBot?startchannel=Cyberlegends_Network&admin=invite_users+manage_chat")],
+			[InlineKeyboardButton("➕ Add Me To Group", url="https://t.me/JoinRequestAcceptorBot?startgroup=Cyberlegends_Network&admin=invite_users+manage_chat")],
 		]
 	)
 
