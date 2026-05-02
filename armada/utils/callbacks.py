@@ -421,7 +421,7 @@ async def paused_ping_user_callback(client, callback_query):
             .replace("[", "\\[")
         )
         confirm_text = (
-            f"**Hello🎈 {first_name}!\n\nYour request has been sent to the admin.\nPlease wait for approval. ✅**"
+            f"**Hello 🎈 {first_name}!\n\nYour request has been sent to the admin.\nPlease wait for approval. ✅**"
         )
         await send_start_ui(client, target_user_id, confirm_text)
 
