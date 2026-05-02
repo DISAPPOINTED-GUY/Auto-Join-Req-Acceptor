@@ -8,6 +8,9 @@ from pyrogram.errors import MessageNotModified, UserNotParticipant
 _FORCE_SUB_PROMPT_WINDOW_SECONDS = 45
 _FORCE_SUB_PROMPT_INDEX_READY = False
 
+# Re-notify the owner if pending users grow by this many since the last notice.
+_PENDING_JUMP_THRESHOLD = 20
+
 
 async def _ensure_prompt_index() -> None:
 	global _FORCE_SUB_PROMPT_INDEX_READY
@@ -165,51 +168,71 @@ async def _edit_existing_prompt_if_possible(client, user_id: int, text: str, mar
 		return False
 
 
-async def _should_send_owner_pause_notice(owner_id: int, window_seconds: int = 300) -> bool:
-	"""Rate-limit force-sub owner pause notices to once per window (default 5 min)."""
+async def _get_owner_pause_state(owner_id: int) -> dict:
+	"""Return the stored pause-notification state for the owner.
+
+	Fields returned: force_sub_notified (bool), last_pending_count (int).
+	"""
 	await _ensure_prompt_index()
-	now = datetime.now(timezone.utc)
-	cutoff = now - timedelta(seconds=max(1, int(window_seconds)))
-	try:
-		result = await async_user_state_collection.update_one(
-			{
-				"user_id": int(owner_id),
-				"$or": [
-					{"owner_pause_notice_at": {"$lte": cutoff}},
-					{"owner_pause_notice_at": {"$exists": False}},
-				],
-			},
-			{
-				"$set": {"owner_pause_notice_at": now},
-				"$setOnInsert": {"user_id": int(owner_id)},
-			},
-			upsert=True,
-		)
-		return bool(result.upserted_id is not None or result.modified_count)
-	except DuplicateKeyError:
-		return False
+	doc = await async_user_state_collection.find_one(
+		{"user_id": int(owner_id)},
+		{"_id": 0, "force_sub_notified": 1, "last_pending_count": 1},
+	)
+	return doc or {}
+
+
+async def _set_owner_pause_state(owner_id: int, notified: bool, last_pending_count: int | None = None) -> None:
+	"""Persist force_sub_notified (and optionally last_pending_count) for the owner."""
+	await _ensure_prompt_index()
+	update_fields: dict = {"force_sub_notified": bool(notified)}
+	if last_pending_count is not None:
+		update_fields["last_pending_count"] = int(last_pending_count)
+	await async_user_state_collection.update_one(
+		{"user_id": int(owner_id)},
+		{
+			"$set": update_fields,
+			"$setOnInsert": {"user_id": int(owner_id)},
+		},
+		upsert=True,
+	)
+
+
+async def reset_owner_force_sub_notified(owner_id: int) -> None:
+	"""Clear the notified flag when the owner passes the force-sub check.
+
+	Call this whenever check_force_sub returns True for an owner so that
+	the next failure triggers a fresh notification.
+	"""
+	await _ensure_prompt_index()
+	doc = await async_user_state_collection.find_one(
+		{"user_id": int(owner_id)},
+		{"_id": 0, "force_sub_notified": 1},
+	)
+	if doc and doc.get("force_sub_notified"):
+		await _set_owner_pause_state(owner_id, notified=False, last_pending_count=0)
 
 
 async def send_force_sub_owner_pause_notice(client, owner_id: int) -> None:
-	"""DM the channel owner a stylised notice listing their channels with pending counts.
+	"""DM the channel owner a notice when the force-sub check fails.
 
-	Sent when force-sub check fails so that the owner knows their channels are paused
-	and which channels have users waiting.  Rate-limited to once per 5 minutes.
+	Sends once per failure state (state-based, not time-based).
+	Re-notifies only if the total pending user count across the owner's
+	channels has grown by at least _PENDING_JUMP_THRESHOLD since the
+	last notice.
 	"""
-	if not await _should_send_owner_pause_notice(owner_id):
-		return
-
 	try:
 		from armada.database.user_channels import get_user_channels
 		from armada.database.pending_paused import get_pending_users
 
 		channels_raw = await get_user_channels(owner_id)
+		total_pending = 0
 		channel_lines = []
 		for ch in channels_raw or []:
 			ch_id = int(ch.get("channel_id", 0))
 			if not ch_id:
 				continue
 			pending_count = len(await get_pending_users(ch_id))
+			total_pending += pending_count
 			ch_name = str(ch.get("channel_title") or "").strip()
 			if not ch_name:
 				uname = str(ch.get("channel_username") or "").strip()
@@ -217,6 +240,17 @@ async def send_force_sub_owner_pause_notice(client, owner_id: int) -> None:
 			if not ch_name:
 				ch_name = "Channel"
 			channel_lines.append(f"📢 **{ch_name}**: `{pending_count}` users pending")
+
+		# State-based gate: notify once per failure, re-notify on large pending jump.
+		# A negative pending_jump (users cleared) is intentionally < threshold,
+		# so it correctly suppresses re-notification when the queue shrinks.
+		state = await _get_owner_pause_state(owner_id)
+		notified = state.get("force_sub_notified", False)
+		last_count = int(state.get("last_pending_count", 0))
+		pending_jump = total_pending - last_count
+
+		if notified and pending_jump < _PENDING_JUMP_THRESHOLD:
+			return
 
 		channel_block = "\n".join(channel_lines) if channel_lines else "_No channels found_"
 
@@ -238,6 +272,7 @@ async def send_force_sub_owner_pause_notice(client, owner_id: int) -> None:
 		)
 
 		await client.send_message(int(owner_id), text, reply_markup=markup)
+		await _set_owner_pause_state(owner_id, notified=True, last_pending_count=total_pending)
 	except Exception as exc:
 		logger.warning("send_force_sub_owner_pause_notice failed for owner %s: %s", owner_id, exc)
 
