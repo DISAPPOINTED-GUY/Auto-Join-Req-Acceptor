@@ -165,6 +165,83 @@ async def _edit_existing_prompt_if_possible(client, user_id: int, text: str, mar
 		return False
 
 
+async def _should_send_owner_pause_notice(owner_id: int, window_seconds: int = 300) -> bool:
+	"""Rate-limit force-sub owner pause notices to once per window (default 5 min)."""
+	await _ensure_prompt_index()
+	now = datetime.now(timezone.utc)
+	cutoff = now - timedelta(seconds=max(1, int(window_seconds)))
+	try:
+		result = await async_user_state_collection.update_one(
+			{
+				"user_id": int(owner_id),
+				"$or": [
+					{"owner_pause_notice_at": {"$lte": cutoff}},
+					{"owner_pause_notice_at": {"$exists": False}},
+				],
+			},
+			{
+				"$set": {"owner_pause_notice_at": now},
+				"$setOnInsert": {"user_id": int(owner_id)},
+			},
+			upsert=True,
+		)
+		return bool(result.upserted_id is not None or result.modified_count)
+	except DuplicateKeyError:
+		return False
+
+
+async def send_force_sub_owner_pause_notice(client, owner_id: int) -> None:
+	"""DM the channel owner a stylised notice listing their channels with pending counts.
+
+	Sent when force-sub check fails so that the owner knows their channels are paused
+	and which channels have users waiting.  Rate-limited to once per 5 minutes.
+	"""
+	if not await _should_send_owner_pause_notice(owner_id):
+		return
+
+	try:
+		from armada.database.user_channels import get_user_channels
+		from armada.database.pending_paused import get_pending_users
+
+		channels_raw = await get_user_channels(owner_id)
+		channel_lines = []
+		for ch in channels_raw or []:
+			ch_id = int(ch.get("channel_id", 0))
+			if not ch_id:
+				continue
+			pending_count = len(await get_pending_users(ch_id))
+			ch_name = str(ch.get("channel_title") or "").strip()
+			if not ch_name:
+				uname = str(ch.get("channel_username") or "").strip()
+				ch_name = f"@{uname}" if uname and not uname.startswith("@") else uname
+			if not ch_name:
+				ch_name = "Channel"
+			channel_lines.append(f"📢 **{ch_name}**: `{pending_count}` users pending")
+
+		channel_block = "\n".join(channel_lines) if channel_lines else "_No channels found_"
+
+		links = await get_invite_links(client)
+		buttons = [
+			[InlineKeyboardButton(f"📢 Join {title}", url=url)]
+			for title, url in links
+		]
+		buttons.append([InlineKeyboardButton("✅ I've Joined — Verify", callback_data="verify_force_sub")])
+		markup = InlineKeyboardMarkup(buttons)
+
+		text = (
+			"🔒 **Your Channels Are Paused**\n\n"
+			"⚠️ Please join the required channels to reactivate auto-accept.\n\n"
+			f"📋 **Your Channels:**\n{channel_block}\n\n"
+			"⏸ **Pending/paused users.** You can use /accept or /acceptall to "
+			"select and accept users from your channels.\n\n"
+			"👇 **Please join the channels below to be able to use:**"
+		)
+
+		await client.send_message(int(owner_id), text, reply_markup=markup)
+	except Exception as exc:
+		logger.warning("send_force_sub_owner_pause_notice failed for owner %s: %s", owner_id, exc)
+
+
 async def send_force_sub_prompt(client, update) -> bool:
 	try:
 		user = getattr(update, "from_user", None)
