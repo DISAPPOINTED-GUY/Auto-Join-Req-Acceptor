@@ -1,16 +1,43 @@
+import asyncio
+
 from armada.__init__ import InlineKeyboardButton, InlineKeyboardMarkup, bot, filters, logger
 from armada.database.active_users import add_channel
+from armada.database.channels import get_channel, ensure_channel_record
 from armada.database.pending_channels import (
 	delete_pending_channel,
 	get_pending_channel,
 	upsert_pending_channel,
 )
-from armada.database.system import increment_total_channels, increment_total_groups
+from armada.database.system import (
+	increment_total_channels,
+	increment_total_groups,
+	decrement_total_channels,
+	decrement_total_groups,
+)
 from armada.utils.access_gate import enforce_access
 from armada.utils.auth import is_active_user
 from armada.utils.channel_logger import log_channel_initial
 from armada.utils.channel_utils import cache_channel_title_if_missing
 from armada.utils.force_sub import check_force_sub, get_invite_links
+
+
+_BOT_USER_ID: int | None = None
+_BOT_USER_ID_LOCK = asyncio.Lock()
+
+
+async def _get_bot_user_id(client) -> int | None:
+	global _BOT_USER_ID
+	if _BOT_USER_ID:
+		return _BOT_USER_ID
+	async with _BOT_USER_ID_LOCK:
+		if _BOT_USER_ID:
+			return _BOT_USER_ID
+		try:
+			me = await client.get_me()
+			_BOT_USER_ID = int(me.id)
+		except Exception:
+			return None
+	return _BOT_USER_ID
 
 
 def _channel_link_from_chat(chat) -> str:
@@ -35,8 +62,10 @@ async def channel_add_handler(client, update):
 	try:
 		chat = getattr(update, "chat", None)
 		from_user = getattr(update, "from_user", None)
-		old_status = str(getattr(getattr(update, "old_chat_member", None), "status", "")).lower()
-		new_status = str(getattr(getattr(update, "new_chat_member", None), "status", "")).lower()
+		old_chat_member = getattr(update, "old_chat_member", None)
+		new_chat_member = getattr(update, "new_chat_member", None)
+		old_status = str(getattr(old_chat_member, "status", "")).lower()
+		new_status = str(getattr(new_chat_member, "status", "")).lower()
 		chat_type = str(getattr(chat, "type", "")).lower() or None
 
 		if not chat or not from_user:
@@ -44,6 +73,34 @@ async def channel_add_handler(client, update):
 
 		if str(getattr(chat, "type", "")).lower() not in {"channel", "supergroup"}:
 			return
+
+		channel_id = int(chat.id)
+
+		# ── Bot removal / demotion ──────────────────────────────────────────────
+		# Detect when the bot itself is removed or demoted and decrement the
+		# global channel/group count so stats stay accurate.
+		new_member_user = getattr(new_chat_member, "user", None)
+		bot_user_id = await _get_bot_user_id(client)
+		if (
+			bot_user_id
+			and new_member_user
+			and int(new_member_user.id) == bot_user_id
+			and old_status in {"administrator", "creator", "owner"}
+			and new_status not in {"administrator", "creator", "owner"}
+		):
+			ch_doc = await get_channel(channel_id)
+			if ch_doc:
+				stored_type = str(ch_doc.get("chat_type", "channel")).lower()
+				try:
+					if stored_type in {"group", "supergroup"}:
+						await decrement_total_groups()
+					else:
+						await decrement_total_channels()
+					logger.info("[CHANNEL_REMOVE] channel=%s type=%s action=decrement_count", channel_id, stored_type)
+				except Exception as exc:
+					logger.warning("Failed to decrement channel/group count on bot removal: %s", exc)
+			return
+		# ───────────────────────────────────────────────────────────────────────
 
 		if new_status not in {"administrator", "creator", "owner"}:
 			return
@@ -53,7 +110,6 @@ async def channel_add_handler(client, update):
 			return
 
 		owner_id = int(from_user.id)
-		channel_id = int(chat.id)
 		channel_link = _channel_link_from_chat(chat)
 		channel_title = getattr(chat, "title", None)
 		channel_username = getattr(chat, "username", None)
@@ -77,14 +133,25 @@ async def channel_add_handler(client, update):
 				channel_username=channel_username,
 				chat_type=chat_type,
 			)
-			# Increment channel or group count
+			# Increment global count only for channels that are new to the DB.
+			# ensure_channel_record returns True when the document was just created,
+			# preventing double-counting on bot re-adds.
 			try:
-				if chat_type and str(chat_type).lower() in {"group", "supergroup"}:
-					await increment_total_groups()
-				else:
-					await increment_total_channels()
+				is_new = await ensure_channel_record(
+					channel_id,
+					owner_id=owner_id,
+					link=channel_link,
+					channel_title=channel_title,
+					channel_username=channel_username,
+					chat_type=chat_type,
+				)
+				if is_new:
+					if chat_type and str(chat_type).lower() in {"group", "supergroup"}:
+						await increment_total_groups()
+					else:
+						await increment_total_channels()
 			except Exception as exc:
-				logger.warning("Failed to increment channel/group count: %s", exc)
+				logger.warning("Failed to update channel record / increment count: %s", exc)
 			return
 
 		await upsert_pending_channel(
@@ -153,14 +220,23 @@ async def verify_activation_callback(client, callback_query):
 		channel_username=channel_username,
 		chat_type=chat_type,
 	)
-	# Increment channel or group count
+	# Increment global count only if this channel is brand-new to the DB.
 	try:
-		if chat_type and str(chat_type).lower() in {"group", "supergroup"}:
-			await increment_total_groups()
-		else:
-			await increment_total_channels()
+		is_new = await ensure_channel_record(
+			channel_id,
+			owner_id=user_id,
+			link=channel_link,
+			channel_title=channel_title,
+			channel_username=channel_username,
+			chat_type=chat_type,
+		)
+		if is_new:
+			if chat_type and str(chat_type).lower() in {"group", "supergroup"}:
+				await increment_total_groups()
+			else:
+				await increment_total_channels()
 	except Exception as exc:
-		logger.warning("Failed to increment channel/group count: %s", exc)
+		logger.warning("Failed to update channel record / increment count: %s", exc)
 	await delete_pending_channel(user_id, channel_id)
 	await callback_query.message.reply("✅ System Activated")
 	await callback_query.answer("Verified")

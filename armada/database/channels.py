@@ -74,7 +74,8 @@ async def ensure_channel_record(
 	channel_title: str | None = None,
 	channel_username: str | None = None,
 	chat_type: str | None = None,
-) -> None:
+) -> bool:
+	"""Upsert a channel record.  Returns True if the document was newly created."""
 	await _ensure_indexes()
 	now = datetime.now(timezone.utc)
 	update_set = {
@@ -91,7 +92,7 @@ async def ensure_channel_record(
 	if chat_type is not None:
 		update_set["chat_type"] = str(chat_type)
 
-	await channels_collection.update_one(
+	result = await channels_collection.update_one(
 		{"channel_id": int(channel_id)},
 		{
 			"$set": update_set,
@@ -105,6 +106,7 @@ async def ensure_channel_record(
 		},
 		upsert=True,
 	)
+	return result.upserted_id is not None
 
 
 async def update_category(channel_id: int, category: str) -> None:
