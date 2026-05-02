@@ -13,11 +13,10 @@ async def _ensure_users_index() -> None:
   _index_ready = True
 
 
-async def add_user(user_id: int) -> bool:
-  """Upsert user record and return True if this is a brand-new user."""
+async def add_user(user_id: int) -> None:
   await _ensure_users_index()
   now = datetime.now(timezone.utc)
-  result = await users_collection.update_one(
+  await users_collection.update_one(
     {"user_id": int(user_id)},
     {
       "$setOnInsert": {
@@ -30,7 +29,6 @@ async def add_user(user_id: int) -> bool:
     },
     upsert=True,
   )
-  return result.upserted_id is not None
 
 
 async def update_last_active(user_id: int) -> None:
