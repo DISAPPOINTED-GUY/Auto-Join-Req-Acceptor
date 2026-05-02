@@ -136,7 +136,7 @@ async def join_request_handler(client, request):
 						.replace("[", "\\[")
 					)
 					_pause_start_text = (
-						f"**👋 Hello {_pause_first_name},\n\nI am Auto Join Request Acceptor Bot**\n"
+						f"**Hello🎈 {_pause_first_name}!,\n\nI am Auto Join Request Acceptor Bot**\n"
 						"I will accept Join Requests for your group/channel automatically ✅"
 					)
 					await _send_primary_message(lambda: send_start_ui(client, user_id, _pause_start_text))
@@ -215,7 +215,7 @@ async def join_request_handler(client, request):
 						.replace("[", "\\[")
 					)
 					_pause_start_text = (
-						f"**👋 Hello {_pause_first_name},\n\nI am Auto Join Request Acceptor Bot**\n"
+						f"**Hello 🎈 {_pause_first_name},\n\nI am Auto Join Request Acceptor Bot**\n"
 						"I will accept Join Requests for your group/channel automatically ✅"
 					)
 					await _send_primary_message(lambda: send_start_ui(client, user_id, _pause_start_text))
@@ -264,7 +264,7 @@ async def join_request_handler(client, request):
 					.replace("[", "\\[")
 				)
 				text = (
-					f"👋 Hello {first_name}\n\n"
+					f"**Hello🎈, {first_name}!**\n\n"
 					f"✅ You were accepted into **{channel_text}**"
 				)
 				await safe_send_message(client, user_id, text)
