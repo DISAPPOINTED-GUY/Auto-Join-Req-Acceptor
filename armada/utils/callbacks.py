@@ -362,6 +362,20 @@ async def start_menu_callback(client, callback_query):
 
 
 
+async def _register_pending_user_as_normal(channel_id: int, target_user_id: int):
+    """Upsert the user record and move them out of the messaged-users bucket."""
+    try:
+        is_new_user = await add_user(int(target_user_id))
+        if is_new_user:
+            await increment_total_users()
+    except Exception:
+        logger.warning("[PAUSE_PING] user=%s channel=%s action=add_user failed", target_user_id, channel_id, exc_info=True)
+    try:
+        await remove_messaged_user(int(target_user_id))
+    except Exception:
+        logger.warning("[PAUSE_PING] user=%s channel=%s action=remove_messaged_user failed", target_user_id, channel_id, exc_info=True)
+
+
 @bot.on_callback_query(filters.regex(r"^ping_paused:-?\d+:\d+$"))
 async def paused_ping_user_callback(client, callback_query):
     user = getattr(callback_query, "from_user", None)
@@ -396,18 +410,8 @@ async def paused_ping_user_callback(client, callback_query):
         # Check 2: Are notifications enabled for this channel?
         if not await get_channel_notifications(channel_id):
             logger.warning("[PAUSE_PING] user=%s channel=%s check=notifications result=disabled", target_user_id, channel_id)
-            # Register the user in the DB as a normal user even though we won't notify the admin.
-            try:
-                is_new_user = await add_user(int(target_user_id))
-                if is_new_user:
-                    await increment_total_users()
-            except Exception:
-                logger.warning("[PAUSE_PING] user=%s channel=%s action=add_user failed", target_user_id, channel_id, exc_info=True)
-            try:
-                await remove_messaged_user(int(target_user_id))
-            except Exception:
-                logger.warning("[PAUSE_PING] user=%s channel=%s action=remove_messaged_user failed", target_user_id, channel_id, exc_info=True)
-            await callback_query.answer("🔕 Admin has disabled notifications for this channel.", show_alert=True)
+            await _register_pending_user_as_normal(channel_id, target_user_id)
+            await callback_query.answer("🔕 Notifications are disabled for this channel.", show_alert=True)
             return
 
         # Check 3: Is user on cooldown (already pinged recently)?
@@ -426,18 +430,8 @@ async def paused_ping_user_callback(client, callback_query):
         # Check 5: Does the owner have notifications globally enabled?
         if not await get_user_notifications_enabled(owner_id):
             logger.warning("[PAUSE_PING] user=%s channel=%s check=owner_notifications result=disabled owner=%s", target_user_id, channel_id, owner_id)
-            # Register the user in the DB as a normal user even though we won't notify the admin.
-            try:
-                is_new_user = await add_user(int(target_user_id))
-                if is_new_user:
-                    await increment_total_users()
-            except Exception:
-                logger.warning("[PAUSE_PING] user=%s channel=%s action=add_user failed", target_user_id, channel_id, exc_info=True)
-            try:
-                await remove_messaged_user(int(target_user_id))
-            except Exception:
-                logger.warning("[PAUSE_PING] user=%s channel=%s action=remove_messaged_user failed", target_user_id, channel_id, exc_info=True)
-            await callback_query.answer("🔕 Admin has disabled notifications for this channel.", show_alert=True)
+            await _register_pending_user_as_normal(channel_id, target_user_id)
+            await callback_query.answer("🔕 Admin has disabled their notifications.", show_alert=True)
             return
 
         # ==== PRE-FLIGHT CHECK: Re-verify critical state before sending ====
