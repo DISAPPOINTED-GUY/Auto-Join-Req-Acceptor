@@ -139,10 +139,10 @@ def format_global_stats(data) -> str:
 			"",			
 			f"**👤 Total Users: {total_users:,}**",
 			f"**👑 Emperors: {total_emperors:,}**",
-
+			f"**📊 Normal Users: {normal_users:,}**",
 			f"**🔥 Active Users: {active_users:,}**",
 			f"**📩 Pending Users: {total_pending_messaged:,}**",
-			f"**📊 Normal Users: {normal_users:,}**",
+
 			f"**📈 Conversion Rate: {_format_float(conversion_rate * 100)}%**",
 
 			"",
