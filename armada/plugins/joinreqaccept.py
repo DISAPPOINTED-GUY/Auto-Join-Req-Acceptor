@@ -13,6 +13,7 @@ from armada.utils.auth import is_active_user
 from armada.utils.channel_logger import check_and_log_milestone
 from armada.utils.channel_utils import cache_channel_title_if_missing
 from armada.utils.force_sub import check_force_sub, send_force_sub_owner_pause_notice, reset_owner_force_sub_notified
+from armada.utils.message_safe import safe_send_message
 from armada.plugins.start import send_start_ui
 from pyrogram.errors import PeerIdInvalid
 
@@ -134,7 +135,7 @@ async def join_request_handler(client, request):
 					keyboard = InlineKeyboardMarkup(
 						[[InlineKeyboardButton("⚡ Ping Admin", callback_data=f"ping_paused:{channel_id}:{user_id}")]]
 					)
-					await client.send_message(user_id, wait_text, reply_markup=keyboard)
+					await safe_send_message(client, user_id, wait_text, reply_markup=keyboard)
 				except Exception:
 					logger.warning("[FORCE_SUB_PAUSE] user=%s channel=%s action=notify_wait result=failed", user_id, channel_id, exc_info=True)
 			try:
@@ -194,7 +195,7 @@ async def join_request_handler(client, request):
 					keyboard = InlineKeyboardMarkup(
 						[[InlineKeyboardButton("⚡ Ping Admin", callback_data=f"ping_paused:{channel_id}:{user_id}")]]
 					)
-					await client.send_message(user_id, wait_text, reply_markup=keyboard)
+					await safe_send_message(client, user_id, wait_text, reply_markup=keyboard)
 				except Exception:
 					logger.warning("[PAUSE_QUEUE] user=%s channel=%s action=notify_wait result=failed", user_id, channel_id, exc_info=True)
 			return
@@ -221,7 +222,7 @@ async def join_request_handler(client, request):
 				)
 				keyboard = await _build_dm_keyboard(client)
 				await _send_primary_message(
-					lambda: client.send_message(user_id, text, reply_markup=keyboard, parse_mode="markdown")
+					lambda: safe_send_message(client, user_id, text, reply_markup=keyboard)
 				)
 				try:
 					await add_messaged_user(user_id)

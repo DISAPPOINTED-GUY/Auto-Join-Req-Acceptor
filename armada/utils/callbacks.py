@@ -16,6 +16,7 @@ from armada.database.user_channels import get_user_channels
 from armada.resources.texts.others import *
 from armada.utils.channel_utils import resolve_owner_id
 from armada.utils.ui_builder import build_stats_channel_keyboard
+from armada.utils.message_safe import safe_send_message
 from pyrogram.errors import MessageNotModified
 
 
@@ -83,10 +84,7 @@ async def _safe_delete_message(callback_query):
 
 
 async def _safe_send_message(client, user_id: int, text: str):
-    try:
-        await client.send_message(user_id, text)
-    except Exception:
-        pass
+    await safe_send_message(client, user_id, text)
 
 
 
@@ -541,7 +539,7 @@ async def paused_admin_accept_callback(client, callback_query):
         else:
             name = "Channel"
 
-        await client.send_message(target_user_id, f"**🎉 You've been accepted into {name}**")
+        await safe_send_message(client, target_user_id, f"**🎉 You've been accepted into {name}**")
     except Exception:
         pass
 
