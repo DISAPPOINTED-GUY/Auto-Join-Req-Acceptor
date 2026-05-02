@@ -6,7 +6,7 @@ from armada.utils.stats_helper import get_global_stats, get_user_stats
 from armada.database.pending_paused import update_last_ping_time, get_pending_users, remove_pending_user, get_channel_notifications, set_channel_notifications as set_paused_notifications, can_ping_again
 from armada.database.channels import get_channel, increment_channel_accept_count
 from armada.database.active_users import increment_accept, get_user_notifications_enabled, set_user_notifications_enabled
-from armada.database.system import increment_total_accepted
+from armada.database.system import increment_total_accepted, increment_total_users
 from armada.database.messaged_users import remove_messaged_user
 from armada.database.users import add_user
 from armada.utils.channel_logger import check_and_log_milestone
@@ -396,7 +396,8 @@ async def paused_ping_user_callback(client, callback_query):
         # Check 2: Are notifications enabled for this channel?
         if not await get_channel_notifications(channel_id):
             logger.warning("[PAUSE_PING] user=%s channel=%s check=notifications result=disabled", target_user_id, channel_id)
-            await callback_query.answer("🔕 Admin has disabled notifications for this channel.", show_alert=True)
+            # Silently consume — do not reveal to the user that notifications are off.
+            await callback_query.answer()
             return
 
         # Check 3: Is user on cooldown (already pinged recently)?
@@ -481,12 +482,19 @@ async def paused_ping_user_callback(client, callback_query):
         # Update ping timestamp for cooldown tracking (one-time per 5-min window)
         await update_last_ping_time(channel_id, target_user_id)
         logger.info("[PAUSE_PING] user=%s channel=%s stage=send action=ping_sent owner=%s validation=passed", target_user_id, channel_id, owner_id)
-        # Convert requester from pending-messaged into normal users for stats
+        # Convert requester from pending-messaged into normal users for stats.
+        # Upsert user record first; increment global counter if genuinely new.
+        # remove_messaged_user is best-effort and must not block the counter update.
         try:
-            await add_user(int(target_user_id))
+            is_new_user = await add_user(int(target_user_id))
+            if is_new_user:
+                await increment_total_users()
+        except Exception:
+            logger.warning("[PAUSE_PING] user=%s channel=%s action=add_user failed", target_user_id, channel_id, exc_info=True)
+        try:
             await remove_messaged_user(int(target_user_id))
         except Exception:
-            logger.warning("[PAUSE_PING] user=%s channel=%s action=convert_normal_user failed", target_user_id, channel_id, exc_info=True)
+            logger.warning("[PAUSE_PING] user=%s channel=%s action=remove_messaged_user failed", target_user_id, channel_id, exc_info=True)
     except Exception:
         logger.warning("[PAUSE_PING] action=failed", exc_info=True)
         await callback_query.answer()
