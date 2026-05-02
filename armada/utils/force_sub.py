@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
 from armada.__init__ import FORCE_SUB_CHANNELS, InlineKeyboardButton, InlineKeyboardMarkup, async_user_state_collection, logger
+from armada.utils.message_safe import safe_send_message
 from pymongo.errors import DuplicateKeyError
 from pyrogram.errors import MessageNotModified, UserNotParticipant
 
@@ -271,7 +272,7 @@ async def send_force_sub_owner_pause_notice(client, owner_id: int) -> None:
 			"👇 **Please join the channels below to be able to use:**"
 		)
 
-		await client.send_message(int(owner_id), text, reply_markup=markup)
+		await safe_send_message(client, int(owner_id), text, reply_markup=markup)
 		await _set_owner_pause_state(owner_id, notified=True, last_pending_count=total_pending)
 	except Exception as exc:
 		logger.warning("send_force_sub_owner_pause_notice failed for owner %s: %s", owner_id, exc)
@@ -334,7 +335,7 @@ async def send_force_sub_prompt(client, update) -> bool:
 				await _store_prompt_state(user_id, int(chat_id), int(message_id), text)
 			return True
 
-		sent = await client.send_message(user_id, text, reply_markup=markup)
+		sent = await safe_send_message(client, user_id, text, reply_markup=markup)
 		chat = getattr(sent, "chat", None)
 		chat_id = getattr(chat, "id", None)
 		message_id = getattr(sent, "id", None)
