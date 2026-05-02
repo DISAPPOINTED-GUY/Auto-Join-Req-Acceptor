@@ -217,7 +217,7 @@ def format_single_channel_stats(channel: dict) -> str:
 				raw_time = raw_time.replace(tzinfo=timezone.utc)
 			last_accept_ist = raw_time.astimezone(IST)
 			formatted_time = last_accept_ist.strftime("%Y-%m-%d %H:%M:%S")
-		except Exception:
+		except (AttributeError, ValueError, OverflowError, TypeError):
 			formatted_time = str(raw_time)
 	else:
 		formatted_time = "N/A"
