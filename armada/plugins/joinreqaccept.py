@@ -200,8 +200,12 @@ async def join_request_handler(client, request):
 					logger.warning("[PAUSE_QUEUE] user=%s channel=%s action=notify_wait result=failed", user_id, channel_id, exc_info=True)
 			return
 
-		# Active flow: send only the acceptance DM.
+		# Active flow: send start message first, then the acceptance DM.
 		if await should_send_dm(user_id, channel_id, window_seconds=45):
+			try:
+				await _send_primary_message(lambda: send_start_ui(client, user_id))
+			except Exception:
+				logger.warning("[JOIN_REQ] user=%s channel=%s action=send_start_ui result=failed", user_id, channel_id, exc_info=True)
 			try:
 				first_name = (getattr(from_user, "first_name", None) or "there").strip() or "there"
 				first_name = (
@@ -221,9 +225,7 @@ async def join_request_handler(client, request):
 					"**⚡ Use /start to explore features.**"
 				)
 				keyboard = await _build_dm_keyboard(client)
-				await _send_primary_message(
-					lambda: safe_send_message(client, user_id, text, reply_markup=keyboard)
-				)
+				await safe_send_message(client, user_id, text, reply_markup=keyboard)
 				try:
 					await add_messaged_user(user_id)
 				except Exception:
