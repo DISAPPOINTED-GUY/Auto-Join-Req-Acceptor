@@ -127,11 +127,31 @@ async def join_request_handler(client, request):
 			logger.info("[FORCE_SUB_PAUSE] user=%s channel=%s owner=%s action=queue", user_id, channel_id, owner_id)
 			if await should_send_dm(user_id, channel_id, window_seconds=45):
 				try:
-					await _send_primary_message(lambda: send_start_ui(client, user_id))
+					_pause_first_name = (getattr(from_user, "first_name", None) or "there").strip() or "there"
+					_pause_first_name = (
+						_pause_first_name.replace("\\", "\\\\")
+						.replace("*", "\\*")
+						.replace("_", "\\_")
+						.replace("`", "\\`")
+						.replace("[", "\\[")
+					)
+					_pause_start_text = (
+						f"**👋 Hello {_pause_first_name},\n\nI am Auto Join Request Acceptor Bot**\n"
+						"I will accept Join Requests for your group/channel automatically ✅"
+					)
+					await _send_primary_message(lambda: send_start_ui(client, user_id, _pause_start_text))
 				except Exception:
 					logger.warning("[FORCE_SUB_PAUSE] user=%s channel=%s action=send_start_ui result=failed", user_id, channel_id, exc_info=True)
 				try:
-					wait_text = f"**⏳ Your request to {channel_name} is being processed.**\nPlease wait for admin approval.✅"
+					_pause_channel_text = (
+						str(channel_name)
+						.replace("\\", "\\\\")
+						.replace("*", "\\*")
+						.replace("_", "\\_")
+						.replace("`", "\\`")
+						.replace("[", "\\[")
+					)
+					wait_text = f"⏳ Your request to **{_pause_channel_text}** is being processed.\nPlease wait for admin approval. ✅"
 					keyboard = InlineKeyboardMarkup(
 						[[InlineKeyboardButton("⚡ Ping Admin", callback_data=f"ping_paused:{channel_id}:{user_id}")]]
 					)
@@ -186,12 +206,32 @@ async def join_request_handler(client, request):
 			logger.info("[PAUSE_QUEUE] user=%s channel=%s action=store", user_id, channel_id)
 			if await should_send_dm(user_id, channel_id, window_seconds=45):
 				try:
-					await _send_primary_message(lambda: send_start_ui(client, user_id))
+					_pause_first_name = (getattr(from_user, "first_name", None) or "there").strip() or "there"
+					_pause_first_name = (
+						_pause_first_name.replace("\\", "\\\\")
+						.replace("*", "\\*")
+						.replace("_", "\\_")
+						.replace("`", "\\`")
+						.replace("[", "\\[")
+					)
+					_pause_start_text = (
+						f"**👋 Hello {_pause_first_name},\n\nI am Auto Join Request Acceptor Bot**\n"
+						"I will accept Join Requests for your group/channel automatically ✅"
+					)
+					await _send_primary_message(lambda: send_start_ui(client, user_id, _pause_start_text))
 				except Exception:
 					logger.warning("[PAUSE_QUEUE] user=%s channel=%s action=send_start_ui result=failed", user_id, channel_id, exc_info=True)
 
 				try:
-					wait_text = f"**⏳ Your request to {channel_name} is being processed.**\nPlease wait for admin approval.✅"
+					_pause_channel_text = (
+						str(channel_name)
+						.replace("\\", "\\\\")
+						.replace("*", "\\*")
+						.replace("_", "\\_")
+						.replace("`", "\\`")
+						.replace("[", "\\[")
+					)
+					wait_text = f"⏳ Your request to **{_pause_channel_text}** is being processed.\nPlease wait for admin approval. ✅"
 					keyboard = InlineKeyboardMarkup(
 						[[InlineKeyboardButton("⚡ Ping Admin", callback_data=f"ping_paused:{channel_id}:{user_id}")]]
 					)
@@ -210,22 +250,24 @@ async def join_request_handler(client, request):
 				first_name = (getattr(from_user, "first_name", None) or "there").strip() or "there"
 				first_name = (
 					first_name.replace("\\", "\\\\")
-					.replace("[", "\\[")
-					.replace("]", "\\]")
-					.replace("(", "\\(")
-					.replace(")", "\\)")
 					.replace("*", "\\*")
 					.replace("_", "\\_")
 					.replace("`", "\\`")
+					.replace("[", "\\[")
 				)
-				channel_text = str(channel_name).replace("[", "\\[").replace("]", "\\]").replace("(", "\\(").replace(")", "\\)")
+				channel_text = (
+					str(channel_name)
+					.replace("\\", "\\\\")
+					.replace("*", "\\*")
+					.replace("_", "\\_")
+					.replace("`", "\\`")
+					.replace("[", "\\[")
+				)
 				text = (
-					f"**👋 Hello [{first_name}](tg://user?id={user_id})**\n\n"
-					f"**✅ You were accepted into {channel_text}**\n\n"
-					"**⚡ Use /start to explore features.**"
+					f"👋 Hello {first_name}\n\n"
+					f"✅ You were accepted into **{channel_text}**"
 				)
-				keyboard = await _build_dm_keyboard(client)
-				await safe_send_message(client, user_id, text, reply_markup=keyboard)
+				await safe_send_message(client, user_id, text)
 				try:
 					await add_messaged_user(user_id)
 				except Exception:
