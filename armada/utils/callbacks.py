@@ -86,9 +86,6 @@ async def _safe_delete_message(callback_query):
 async def _safe_send_message(client, user_id: int, text: str):
     await safe_send_message(client, user_id, text)
 
-
-
-
 async def _ensure_active_user(client, callback_query) -> bool:
     return await enforce_access(client, callback_query)
 

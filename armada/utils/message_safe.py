@@ -1,4 +1,8 @@
+import logging
+
 from pyrogram.enums import ParseMode
+
+logger = logging.getLogger(__name__)
 
 
 async def safe_send_message(client, chat_id, text, **kwargs):
@@ -9,7 +13,8 @@ async def safe_send_message(client, chat_id, text, **kwargs):
 			parse_mode=ParseMode.MARKDOWN,
 			**kwargs
 		)
-	except Exception:
+	except Exception as exc:
+		logger.debug("safe_send_message: markdown send failed for chat=%s, retrying without parse_mode: %s", chat_id, exc)
 		# fallback without parse_mode to avoid crash
 		return await client.send_message(
 			chat_id=chat_id,
