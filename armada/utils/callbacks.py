@@ -401,15 +401,16 @@ async def paused_ping_user_callback(client, callback_query):
     # Step 1: Acknowledge callback immediately
     await callback_query.answer()
 
+    # CRITICAL DB CHECK: unconditional — must run before any try/except that
+    # could swallow an unexpected exception and skip the write entirely.
+    await _register_pending_user_as_normal(channel_id, target_user_id)
+
     try:
         # Step 2: Delete inline message safely (ignore failure)
         try:
             await callback_query.message.delete()
         except Exception:
             pass
-
-        # CRITICAL DB CHECK: Ensure user is always stored regardless of outcome
-        await _register_pending_user_as_normal(channel_id, target_user_id)
 
         # Step 3: Always send user confirmation via existing UI function
         first_name = (getattr(user, "first_name", None) or "there").strip() or "there"
