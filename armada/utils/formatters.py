@@ -1,5 +1,7 @@
-from datetime import timedelta
+from datetime import timedelta, timezone
 import re
+
+IST = timezone(timedelta(hours=5, minutes=30))
 
 
 def safe_caption(text: str) -> str:
@@ -203,21 +205,39 @@ def format_single_channel_stats(channel: dict) -> str:
 	if not title:
 		title = "Channel"
 
-	channel_link = channel.get("channel_link") or "N/A"
+	channel_link = str(channel.get("channel_link") or "").strip()
 	accepted_count = _as_int(channel.get("accepted_count", 0))
 	accepted_today = _as_int(channel.get("accepted_today", 0))
 	status = str(channel.get("status") or "active").upper()
-	last_accept_time = channel.get("last_accept_time", "N/A")
 
-	return "\n".join(
+	raw_time = channel.get("last_accept_time")
+	if raw_time:
+		try:
+			if getattr(raw_time, "tzinfo", None) is None:
+				raw_time = raw_time.replace(tzinfo=timezone.utc)
+			last_accept_ist = raw_time.astimezone(IST)
+			formatted_time = last_accept_ist.strftime("%Y-%m-%d %H:%M:%S")
+		except Exception:
+			formatted_time = str(raw_time)
+	else:
+		formatted_time = "N/A"
+
+	lines = [
+		f"📡 **{title}**",
+		"",
+	]
+
+	if channel_link.startswith("http"):
+		lines.append(f"🔗 {channel_link}")
+		lines.append("")
+
+	lines.extend(
 		[
-			f"📡 {title}",
-			"",
-			f"🔗 {channel_link}",
-			"",
-			f"👥 Total Accepted: {accepted_count:,}",
-			f"📅 Today: {accepted_today:,}",
-			f"⚙️ Status: {status}",
-			f"🕐 Last Accept: {last_accept_time}",
+			f"👥 **Total Accepted:** {accepted_count:,}",
+			f"📅 **Today:** {accepted_today:,}",
+			f"⚙️ **Status:** {status}",
+			f"🕐 **Last Accept:** {formatted_time}",
 		]
 	)
+
+	return "\n".join(lines)
