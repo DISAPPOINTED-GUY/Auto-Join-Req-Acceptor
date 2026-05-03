@@ -4,6 +4,7 @@ from armada.database.users import update_last_active, add_user
 from armada.database.messaged_users import remove_messaged_user
 from armada.database.pending_paused import remove_pending_user
 from armada.utils.force_sub import clear_force_sub_prompt, _get_last_prompt_state
+from armada.utils.message_safe import safe_send_message
 from armada.resources.texts.others import START_TEXT
 from armada.utils.image_loader import send_image
 from armada.utils.formatters import safe_caption
@@ -38,30 +39,13 @@ async def start_command(client, message):
 
     await update_last_active(int(user.id))
 
-    # (optional) extract payload if needed later
-    parts = text.split(maxsplit=1)
-    payload = parts[1] if len(parts) > 1 else None
-
-    # Use robust helper to ensure photo is sent first
-    try:
-        await send_image(
-            client,
-            message.chat.id,
-            text=safe_caption(START_TEXT),
-            reply_markup=_build_start_markup()
-        )
-    except Exception:
-        await message.reply(
-            START_TEXT,
-            reply_markup=_build_start_markup()
-        )
-
-    # If this is a deep-link ping payload, perform conversion and trigger paused-ping flow.
-    if payload and isinstance(payload, str) and payload.startswith("ping_"):
+    # Prefer Pyrogram-parsed command payload for robust detection
+    cmd = getattr(message, "command", None) or []
+    if len(cmd) > 1 and isinstance(cmd[1], str) and cmd[1].startswith("ping_"):
+        # Deep-link ping flow: do NOT send default UI (no images, no buttons)
         try:
-            # Extract channel id from ping_<channel_id>
             try:
-                channel_part = payload.split("_", 1)[1]
+                channel_part = cmd[1].split("_", 1)[1]
                 channel_id = int(channel_part)
             except Exception:
                 return
@@ -113,21 +97,21 @@ async def start_command(client, message):
 
             # Send exact confirmation message to user (preserve formatting)
             try:
-                await send_start_ui(client, user_id, text="**📨 Admin has been notified✅. Please wait.**")
+                await safe_send_message(client, user_id, "**📨 Admin has been notified✅. Please wait.**")
             except Exception:
-                logger.warning("/start ping: send_start_ui failed for %s", user_id, exc_info=True)
+                logger.warning("/start ping: safe_send_message failed for %s", user_id, exc_info=True)
 
             # Reuse existing paused-ping admin notification logic
             try:
-                # Local import to avoid circular dependency
                 from armada.utils.callbacks import _notify_owner_for_paused_ping
-
                 await _notify_owner_for_paused_ping(client, channel_id, user_id)
             except Exception:
                 logger.warning("/start ping: notify_owner helper failed for user=%s channel=%s", user_id, channel_id, exc_info=True)
 
         except Exception:
             logger.warning("/start ping: unexpected error", exc_info=True)
+        # Important: return immediately to avoid sending default UI
+        return
 
 async def send_start_ui(client, chat_id: int | str, text: str | None = None):
 	"""Send the same UI and content as `/start` to `chat_id`.
