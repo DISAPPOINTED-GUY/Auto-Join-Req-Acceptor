@@ -379,7 +379,7 @@ async def control_channel_callback(client, callback_query):
 		if updated_message is None:
 			updated_message = callback_query.message
 
-		accepted, failed, remaining = await _process_accept_queue(client, channel_id, requested=None)
+		accepted, failed, remaining = await _process_accept_queue(client, channel_id, int(user.id), requested=None)
 		if accepted == 0:
 			await _safe_update_message(client, updated_message, "No pending users.")
 			await callback_query.answer()
@@ -452,7 +452,7 @@ async def accept_count_message(client, message):
 		await message.reply("No pending users.")
 		return
 
-	accepted, failed, remaining = await _process_accept_queue(client, int(channel_id), requested=requested)
+	accepted, failed, remaining = await _process_accept_queue(client, int(channel_id), int(user.id), requested=requested)
 	await _clear_accept_state(int(user.id))
 	await message.reply(f"✅ Accepted: {accepted} users\n⚠️ Skipped: {failed} users\n📦 Remaining: {remaining}")
 
