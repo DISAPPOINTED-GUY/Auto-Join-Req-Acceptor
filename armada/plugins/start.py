@@ -4,6 +4,16 @@ from armada.database.users import update_last_active
 from armada.resources.texts.others import START_TEXT
 from armada.utils.image_loader import send_image
 from armada.utils.formatters import safe_caption
+            # Import dependencies for ping flow
+from armada.database.active_users import get_user_notifications_enabled
+from armada.database.pending_paused import get_pending_users, remove_pending_user, get_channel_notifications, can_ping_again, update_last_ping_time
+from armada.database.channels import get_channel
+from armada.utils.channel_utils import resolve_owner_id
+from armada.database.messaged_users import remove_messaged_user
+from armada.utils.message_safe import safe_send_message
+from armada.plugins.joinreqaccept import _get_bot_username
+from armada.__init__ import InlineKeyboardMarkup, InlineKeyboardButton
+            
 
 
 
@@ -45,16 +55,7 @@ async def start_command(client, message):
         try:
             channel_id = int(payload[5:])  # Extract channel_id from "ping_{channel_id}"
             
-            # Import dependencies for ping flow
-            from armada.database.active_users import get_user_notifications_enabled
-            from armada.database.pending_paused import get_pending_users, remove_pending_user, get_channel_notifications, can_ping_again, update_last_ping_time
-            from armada.database.channels import get_channel
-            from armada.utils.channel_utils import resolve_owner_id
-            from armada.database.messaged_users import remove_messaged_user
-            from armada.utils.message_safe import safe_send_message
-            from armada.plugins.joinreqaccept import _get_bot_username
-            from pyrogram import InlineKeyboardMarkup, InlineKeyboardButton
-            
+
             # User conversion: pending → normal
             try:
                 from armada.database.users import add_user
