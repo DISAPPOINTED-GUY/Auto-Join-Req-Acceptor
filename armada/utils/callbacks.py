@@ -91,11 +91,11 @@ async def _ensure_active_user(client, callback_query) -> bool:
     return await enforce_access(client, callback_query)
 
 
-async def _notify_owner_for_paused_ping(client, channel_id: int, target_user_id: int, force: bool = False):
+async def _notify_owner_for_paused_ping(client, channel_id: int, target_user_id: int):
     """Shared admin notification flow for paused ping. Preserves existing checks and behavior."""
     # Check 1: Is user still pending?
     pending = await get_pending_users(channel_id)
-    if int(target_user_id) not in [int(x) for x in (pending or [])] and not force:
+    if int(target_user_id) not in [int(x) for x in (pending or [])]:
         logger.warning("[PAUSE_PING] user=%s channel=%s check=pending result=failed", target_user_id, channel_id)
         return
 
