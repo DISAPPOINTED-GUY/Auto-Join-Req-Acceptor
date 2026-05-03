@@ -1,8 +1,6 @@
 from armada.__init__ import InlineKeyboardButton, InlineKeyboardMarkup, async_user_state_collection, bot, filters, logger
-from armada.database.active_users import set_status as set_channel_status, get_user_notifications_enabled, increment_accept
+from armada.database.active_users import set_status as set_channel_status, get_user_notifications_enabled
 from armada.database.pending_paused import clear_channel as clear_pending_channel, get_channel_notifications, get_pending_users, remove_pending_user
-from armada.database.channels import increment_channel_accept_count
-from armada.database.system import increment_total_accepted
 from armada.database.user_channels import get_user_channels as get_user_channels_data
 from armada.utils.access_gate import enforce_access
 from armada.utils.channel_utils import can_control_channel, cache_channel_title_if_missing, get_channel_name, resolve_channel
@@ -216,7 +214,7 @@ async def _resolve_target_channel(client, message, channel_input: str | None) ->
 	return int(channel_id), str(channel_name)
 
 
-async def _accept_pending_users(client, channel_id: int, pending_users: list[int], owner_id: int, limit: int | None = None) -> int:
+async def _accept_pending_users(client, channel_id: int, pending_users: list[int], limit: int | None = None) -> int:
 	accepted = 0
 	for user_id in pending_users:
 		if limit is not None and accepted >= limit:
@@ -227,10 +225,6 @@ async def _accept_pending_users(client, channel_id: int, pending_users: list[int
 			await client.approve_chat_join_request(channel_id, int(user_id))
 			accepted += 1
 			logger.info(f"[PAUSE_QUEUE] user={user_id} channel={channel_id} action=approve result=success")
-			# Update stats after successful approval
-			await increment_accept(owner_id, channel_id)
-			await increment_channel_accept_count(channel_id)
-			await increment_total_accepted()
 			processed = True
 		except Exception:
 			logger.warning(f"[PAUSE_QUEUE] user={user_id} channel={channel_id} action=approve result=failed")
@@ -247,7 +241,7 @@ async def _accept_pending_users(client, channel_id: int, pending_users: list[int
 	return accepted
 
 
-async def _process_accept_queue(client, channel_id: int, owner_id: int, requested: int | None = None) -> tuple[int, int, int]:
+async def _process_accept_queue(client, channel_id: int, requested: int | None = None) -> tuple[int, int, int]:
 	pending_users = await get_pending_users(channel_id)
 	accepted = 0
 	failed = 0
@@ -259,10 +253,6 @@ async def _process_accept_queue(client, channel_id: int, owner_id: int, requeste
 			await client.approve_chat_join_request(channel_id, int(user_id))
 			accepted += 1
 			logger.info("[PAUSE_QUEUE] user=%s channel=%s action=approve result=success", user_id, channel_id)
-			# Update stats after successful approval
-			await increment_accept(owner_id, channel_id)
-			await increment_channel_accept_count(channel_id)
-			await increment_total_accepted()
 		except Exception:
 			failed += 1
 			logger.warning("[PAUSE_QUEUE] user=%s channel=%s action=approve result=failed", user_id, channel_id)
@@ -379,7 +369,7 @@ async def control_channel_callback(client, callback_query):
 		if updated_message is None:
 			updated_message = callback_query.message
 
-		accepted, failed, remaining = await _process_accept_queue(client, channel_id, int(user.id), requested=None)
+		accepted, failed, remaining = await _process_accept_queue(client, channel_id, requested=None)
 		if accepted == 0:
 			await _safe_update_message(client, updated_message, "No pending users.")
 			await callback_query.answer()
@@ -452,185 +442,157 @@ async def accept_count_message(client, message):
 		await message.reply("No pending users.")
 		return
 
-	accepted, failed, remaining = await _process_accept_queue(client, int(channel_id), int(user.id), requested=requested)
+	accepted, failed, remaining = await _process_accept_queue(client, int(channel_id), requested=requested)
 	await _clear_accept_state(int(user.id))
 	await message.reply(f"✅ Accepted: {accepted} users\n⚠️ Skipped: {failed} users\n📦 Remaining: {remaining}")
 
 
 @bot.on_message(filters.command("pause"))
 async def pause_command(client, message):
-	try:
-		if not await enforce_access(client, message):
-			return
+	if not await enforce_access(client, message):
+		return
 
-		args = _split_args(message)[1:]
-		if not args:
-			user = getattr(message, "from_user", None)
-			if not user:
-				return
-			await _show_channel_selection(client, message, int(user.id), "pause", page=1)
-			return
-
-		channel_input = args[0]
-		resolved = await _resolve_target_channel(client, message, channel_input)
-		if not resolved:
-			return
-
-		channel_id, channel_name = resolved
+	args = _split_args(message)[1:]
+	if not args:
 		user = getattr(message, "from_user", None)
 		if not user:
 			return
+		await _show_channel_selection(client, message, int(user.id), "pause", page=1)
+		return
 
-		user_id = int(user.id)
-		await set_channel_status(user_id, channel_id, "paused")
-		logger.info("[CONTROL] user=%s channel=%s action=pause result=success", user_id, channel_id)
-		await message.reply(f"{channel_name}: paused")
-	except Exception as e:
-		logger.error("[CONTROL] pause_command failed", exc_info=True)
-		try:
-			await message.reply("Internal error in /pause")
-		except Exception:
-			pass
+	channel_input = args[0]
+	resolved = await _resolve_target_channel(client, message, channel_input)
+	if not resolved:
+		return
+
+	channel_id, channel_name = resolved
+	user = getattr(message, "from_user", None)
+	if not user:
+		return
+
+	user_id = int(user.id)
+	await set_channel_status(user_id, channel_id, "paused")
+	logger.info("[CONTROL] user=%s channel=%s action=pause result=success", user_id, channel_id)
+	await message.reply(f"{channel_name}: paused")
 
 
 @bot.on_message(filters.command("resume"))
 async def resume_command(client, message):
-	try:
-		if not await enforce_access(client, message):
-			return
+	if not await enforce_access(client, message):
+		return
 
-		args = _split_args(message)[1:]
-		if not args:
-			user = getattr(message, "from_user", None)
-			if not user:
-				return
-			await _show_channel_selection(client, message, int(user.id), "resume", page=1)
-			return
-
-		channel_input = args[0]
-		resolved = await _resolve_target_channel(client, message, channel_input)
-		if not resolved:
-			return
-
-		channel_id, channel_name = resolved
+	args = _split_args(message)[1:]
+	if not args:
 		user = getattr(message, "from_user", None)
 		if not user:
 			return
+		await _show_channel_selection(client, message, int(user.id), "resume", page=1)
+		return
 
-		user_id = int(user.id)
-		await set_channel_status(user_id, channel_id, "active")
-		logger.info("[CONTROL] user=%s channel=%s action=resume result=success", user_id, channel_id)
-		await message.reply(f"{channel_name}: resumed")
-	except Exception as e:
-		logger.error("[CONTROL] resume_command failed", exc_info=True)
-		try:
-			await message.reply("Internal error in /resume")
-		except Exception:
-			pass
+	channel_input = args[0]
+	resolved = await _resolve_target_channel(client, message, channel_input)
+	if not resolved:
+		return
+
+	channel_id, channel_name = resolved
+	user = getattr(message, "from_user", None)
+	if not user:
+		return
+
+	user_id = int(user.id)
+	await set_channel_status(user_id, channel_id, "active")
+	logger.info("[CONTROL] user=%s channel=%s action=resume result=success", user_id, channel_id)
+	await message.reply(f"{channel_name}: resumed")
 
 
 @bot.on_message(filters.command("acceptall"))
 async def acceptall_command(client, message):
-	try:
-		if not await enforce_access(client, message):
-			return
+	if not await enforce_access(client, message):
+		return
 
-		args = _split_args(message)[1:]
-		if not args:
-			user = getattr(message, "from_user", None)
-			if not user:
-				return
-			await _show_channel_selection(client, message, int(user.id), "acceptall", page=1)
-			return
-
-		channel_input = args[0]
-		resolved = await _resolve_target_channel(client, message, channel_input)
-		if not resolved:
-			return
-
-		channel_id, channel_name = resolved
+	args = _split_args(message)[1:]
+	if not args:
 		user = getattr(message, "from_user", None)
 		if not user:
 			return
-		
-		user_id = int(user.id)
-		pending_users = await get_pending_users(channel_id)
-		status_message = await message.reply("⚡ Accepting all pending requests...")
-		accepted = await _accept_pending_users(client, channel_id, pending_users, user_id, None)
-		if accepted <= 0:
-			logger.info("[CONTROL] user=%s channel=%s action=acceptall result=no_pending_users", user_id, channel_id)
-			await _safe_update_message(client, status_message, "No pending users.")
-			return
-		
-		failed = max(len(pending_users) - accepted, 0)
-		logger.info("[CONTROL] user=%s channel=%s action=acceptall result=success count=%s failed=%s", user_id, channel_id, accepted, failed)
-		await _safe_update_message(client, status_message, f"✅ Accepted {accepted} users\n⚠️ Skipped {failed} users\n📢 {channel_name}")
-	except Exception as e:
-		logger.error("[CONTROL] acceptall_command failed", exc_info=True)
-		try:
-			await message.reply("Internal error in /acceptall")
-		except Exception:
-			pass
+		await _show_channel_selection(client, message, int(user.id), "acceptall", page=1)
+		return
+
+	channel_input = args[0]
+	resolved = await _resolve_target_channel(client, message, channel_input)
+	if not resolved:
+		return
+
+	channel_id, channel_name = resolved
+	user = getattr(message, "from_user", None)
+	if not user:
+		return
+	
+	user_id = int(user.id)
+	pending_users = await get_pending_users(channel_id)
+	status_message = await message.reply("⚡ Accepting all pending requests...")
+	accepted = await _accept_pending_users(client, channel_id, pending_users, None)
+	if accepted <= 0:
+		logger.info("[CONTROL] user=%s channel=%s action=acceptall result=no_pending_users", user_id, channel_id)
+		await _safe_update_message(client, status_message, "No pending users.")
+		return
+	
+	failed = max(len(pending_users) - accepted, 0)
+	logger.info("[CONTROL] user=%s channel=%s action=acceptall result=success count=%s failed=%s", user_id, channel_id, accepted, failed)
+	await _safe_update_message(client, status_message, f"✅ Accepted {accepted} users\n⚠️ Skipped {failed} users\n📢 {channel_name}")
 
 
 @bot.on_message(filters.command("accept"))
 async def accept_command(client, message):
-	try:
-		if not await enforce_access(client, message):
-			return
+	if not await enforce_access(client, message):
+		return
 
-		args = _split_args(message)[1:]
-		if not args:
-			user = getattr(message, "from_user", None)
-			if not user:
-				return
-			await _show_channel_selection(client, message, int(user.id), "accept", page=1)
-			return
-
-		channel_input = None
-		num_str = None
-		if len(args) == 1:
-			if args[0].lstrip("-").isdigit():
-				num_str = args[0]
-			else:
-				await message.reply("Invalid format")
-				return
-		elif len(args) == 2:
-			channel_input = args[0]
-			num_str = args[1]
-		else:
-			await message.reply("Invalid format")
-			return
-
-		if not num_str or not num_str.lstrip("-").isdigit():
-			await message.reply("Invalid format")
-			return
-		limit = int(num_str)
-		if limit <= 0:
-			await message.reply("Invalid format")
-			return
-
-		resolved = await _resolve_target_channel(client, message, channel_input)
-		if not resolved:
-			return
-
-		channel_id, channel_name = resolved
+	args = _split_args(message)[1:]
+	if not args:
 		user = getattr(message, "from_user", None)
 		if not user:
 			return
-		
-		user_id = int(user.id)
-		accepted, failed, remaining = await _process_accept_queue(client, channel_id, user_id, requested=limit)
-		if accepted <= 0:
-			logger.info("[CONTROL] user=%s channel=%s action=accept result=no_pending_users limit=%s", user_id, channel_id, limit)
-			await message.reply("No pending users.")
+		await _show_channel_selection(client, message, int(user.id), "accept", page=1)
+		return
+
+	channel_input = None
+	num_str = None
+	if len(args) == 1:
+		if args[0].lstrip("-").isdigit():
+			num_str = args[0]
+		else:
+			await message.reply("Invalid format")
 			return
-		
-		logger.info("[CONTROL] user=%s channel=%s action=accept result=success count=%s failed=%s remaining=%s limit=%s", user_id, channel_id, accepted, failed, remaining, limit)
-		await message.reply(f"✅ Accepted: {accepted} users\n⚠️ Skipped: {failed} users\n📦 Remaining: {remaining}")
-	except Exception as e:
-		logger.error("[CONTROL] accept_command failed", exc_info=True)
-		try:
-			await message.reply("Internal error in /accept")
-		except Exception:
-			pass
+	elif len(args) == 2:
+		channel_input = args[0]
+		num_str = args[1]
+	else:
+		await message.reply("Invalid format")
+		return
+
+	if not num_str or not num_str.lstrip("-").isdigit():
+		await message.reply("Invalid format")
+		return
+	limit = int(num_str)
+	if limit <= 0:
+		await message.reply("Invalid format")
+		return
+
+	resolved = await _resolve_target_channel(client, message, channel_input)
+	if not resolved:
+		return
+
+	channel_id, channel_name = resolved
+	user = getattr(message, "from_user", None)
+	if not user:
+		return
+	
+	user_id = int(user.id)
+	accepted, failed, remaining = await _process_accept_queue(client, channel_id, requested=limit)
+	if accepted <= 0:
+		logger.info("[CONTROL] user=%s channel=%s action=accept result=no_pending_users limit=%s", user_id, channel_id, limit)
+		await message.reply("No pending users.")
+		return
+	
+	logger.info("[CONTROL] user=%s channel=%s action=accept result=success count=%s failed=%s remaining=%s limit=%s", user_id, channel_id, accepted, failed, remaining, limit)
+	await message.reply(f"✅ Accepted: {accepted} users\n⚠️ Skipped: {failed} users\n📦 Remaining: {remaining}")
