@@ -33,11 +33,109 @@ async def start_command(client, message):
     if not user:
         return
 
-    await update_last_active(int(user.id))
+    user_id = int(user.id)
+    await update_last_active(user_id)
 
-    # (optional) extract payload if needed later
+    # extract payload if needed later
     parts = text.split(maxsplit=1)
     payload = parts[1] if len(parts) > 1 else None
+
+    # Handle deep-link ping flow
+    if payload and payload.startswith("ping_"):
+        try:
+            channel_id = int(payload[5:])  # Extract channel_id from "ping_{channel_id}"
+            
+            # Import dependencies for ping flow
+            from armada.database.active_users import get_user_notifications_enabled
+            from armada.database.pending_paused import get_pending_users, remove_pending_user, get_channel_notifications, can_ping_again, update_last_ping_time
+            from armada.database.channels import get_channel
+            from armada.utils.channel_utils import resolve_owner_id
+            from armada.database.messaged_users import remove_messaged_user
+            from armada.utils.message_safe import safe_send_message
+            from armada.plugins.joinreqaccept import _get_bot_username
+            from pyrogram import InlineKeyboardMarkup, InlineKeyboardButton
+            
+            # User conversion: pending → normal
+            try:
+                from armada.database.users import add_user
+                await add_user(user_id)
+                await remove_messaged_user(user_id)
+                await remove_pending_user(channel_id, user_id)
+            except Exception as e:
+                logger.warning("[PING_DEEPLINK] user=%s channel=%s action=convert_user failed: %s", user_id, channel_id, e, exc_info=True)
+            
+            # Send confirmation to user
+            try:
+                await send_image(
+                    bot,
+                    message.chat.id,
+                    text=safe_caption("**📨 Admin has been notified✅. Please wait.**"),
+                    reply_markup=None
+                )
+            except Exception:
+                try:
+                    await bot.send_message(
+                        message.chat.id,
+                        "**📨 Admin has been notified✅. Please wait.**"
+                    )
+                except Exception as e:
+                    logger.warning("[PING_DEEPLINK] user=%s channel=%s action=send_confirmation failed: %s", user_id, channel_id, e, exc_info=True)
+            
+            # Notify admin (reuse existing ping logic)
+            try:
+                pending = await get_pending_users(channel_id)
+                if int(user_id) in [int(x) for x in (pending or [])]:
+                    # User is still pending — this shouldn't happen after removal, but check anyway
+                    logger.warning("[PING_DEEPLINK] user=%s still pending after conversion", user_id)
+                    return
+                
+                if not await get_channel_notifications(channel_id):
+                    return
+                
+                if not await can_ping_again(channel_id, user_id, cooldown_seconds=300):
+                    return
+                
+                owner_id = await resolve_owner_id(channel_id)
+                if owner_id is None:
+                    return
+                
+                if not await get_user_notifications_enabled(owner_id):
+                    return
+                
+                channel_doc = await get_channel(channel_id)
+                channel_name = "Channel"
+                if channel_doc:
+                    ch_title = channel_doc.get("channel_title") or ""
+                    ch_username = channel_doc.get("channel_username") or ""
+                    if ch_title:
+                        channel_name = str(ch_title).strip()
+                    elif ch_username:
+                        uname = str(ch_username).strip()
+                        channel_name = f"@{uname}" if not uname.startswith("@") else uname
+                
+                user_label = getattr(user, "first_name", "User")
+                admin_text = (
+                    f"<b>⚔️ Join Request Panel</b>\n\n"
+                    f"📡 <b>{channel_name}</b>\n"
+                    f"👤 <a href=\"tg://user?id={user_id}\">{user_label}</a>"
+                )
+                
+                keyboard = InlineKeyboardMarkup(
+                    [
+                        [InlineKeyboardButton("✅ Accept", callback_data=f"paused_admin_accept:{channel_id}:{user_id}")],
+                        [InlineKeyboardButton("🔕 Disable Notifications", callback_data=f"paused_admin_disable:{channel_id}")],
+                    ]
+                )
+                
+                await bot.send_message(owner_id, admin_text, reply_markup=keyboard, disable_web_page_preview=True)
+                await update_last_ping_time(channel_id, user_id)
+                logger.info("[PING_DEEPLINK] user=%s channel=%s action=ping_sent owner=%s", user_id, channel_id, owner_id)
+            except Exception as e:
+                logger.warning("[PING_DEEPLINK] user=%s channel=%s action=notify_admin failed: %s", user_id, channel_id, e, exc_info=True)
+            
+            return
+        except (ValueError, IndexError) as e:
+            logger.warning("[PING_DEEPLINK] invalid_payload: %s", payload, exc_info=True)
 
     # Use robust helper to ensure photo is sent first
     try:

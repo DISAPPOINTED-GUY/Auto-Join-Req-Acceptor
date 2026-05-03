@@ -152,10 +152,17 @@ async def join_request_handler(client, request):
 						.replace("[", "\\[")
 					)
 					wait_text = f"⏳ Your request to **{_pause_channel_text}** is being processed.\nPlease wait for admin approval. ✅"
-					keyboard = InlineKeyboardMarkup(
-						[[InlineKeyboardButton("⚡ Ping Admin", callback_data=f"ping_paused:{channel_id}:{user_id}")]]
-					)
-					await safe_send_message(client, user_id, wait_text, reply_markup=keyboard)
+					bot_username = await _get_bot_username(bot)
+					if bot_username:
+						keyboard = InlineKeyboardMarkup(
+							[[InlineKeyboardButton("⚡ Ping Admin", url=f"https://t.me/{bot_username}?start=ping_{channel_id}")]]
+						)
+					else:
+						keyboard = None
+					if keyboard:
+						await safe_send_message(bot, user_id, wait_text, reply_markup=keyboard)
+					else:
+						await safe_send_message(bot, user_id, wait_text)
 				except Exception:
 					logger.warning("[FORCE_SUB_PAUSE] user=%s channel=%s action=notify_wait result=failed", user_id, channel_id, exc_info=True)
 			try:
@@ -232,10 +239,17 @@ async def join_request_handler(client, request):
 						.replace("[", "\\[")
 					)
 					wait_text = f"⏳ Your request to **{_pause_channel_text}** is being processed.\nPlease wait for admin approval. ✅"
-					keyboard = InlineKeyboardMarkup(
-						[[InlineKeyboardButton("⚡ Ping Admin", callback_data=f"ping_paused:{channel_id}:{user_id}")]]
-					)
-					await safe_send_message(client, user_id, wait_text, reply_markup=keyboard)
+					bot_username = await _get_bot_username(client)
+					if bot_username:
+						keyboard = InlineKeyboardMarkup(
+							[[InlineKeyboardButton("⚡ Ping Admin", url=f"https://t.me/{bot_username}?start=ping_{channel_id}")]]
+						)
+					else:
+						keyboard = None
+					if keyboard:
+						await safe_send_message(client, user_id, wait_text, reply_markup=keyboard)
+					else:
+						await safe_send_message(client, user_id, wait_text)
 				except Exception:
 					logger.warning("[PAUSE_QUEUE] user=%s channel=%s action=notify_wait result=failed", user_id, channel_id, exc_info=True)
 			return

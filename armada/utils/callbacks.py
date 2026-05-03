@@ -403,6 +403,7 @@ async def paused_ping_user_callback(client, callback_query):
         try:
             await add_user(user_id)
             await remove_messaged_user(user_id)
+            await remove_pending_user(channel_id, user_id)
         except Exception:
             logger.warning("[PAUSE_PING] user=%s channel=%s action=convert_normal_user failed", user_id, channel_id, exc_info=True)
 
