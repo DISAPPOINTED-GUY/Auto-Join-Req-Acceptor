@@ -1,5 +1,3 @@
-import asyncio
-asyncio.set_event_loop(asyncio.new_event_loop())
 from armada.__init__ import bot, logger
 from armada.__loader__ import load_modules
 
