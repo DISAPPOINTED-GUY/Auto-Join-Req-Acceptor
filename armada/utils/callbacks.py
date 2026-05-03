@@ -372,12 +372,13 @@ async def paused_ping_user_callback(client, callback_query):
 
     data = getattr(callback_query, "data", "")
     try:
-        _, ch_str, u_str = data.split(":")
+        _, ch_str, _ = data.split(":")
         channel_id = int(ch_str)
-        target_user_id = int(u_str)
     except Exception:
         await callback_query.answer()
         return
+
+    target_user_id = int(getattr(callback_query.from_user, "id", 0))
 
     # only original requester may press their ping
     if int(user.id) != target_user_id:
@@ -385,8 +386,8 @@ async def paused_ping_user_callback(client, callback_query):
         return
 
     user_id = int(user.id)
-    print("PING_USER:", callback_query.from_user.id)
-    print("SEND_TARGET:", user_id)
+    print("RAW CALLBACK:", callback_query.data)
+    print("FINAL USER ID:", user_id)
 
     # PART 1: Toast — always, immediately, no show_alert
     await callback_query.answer("📨 Admin messaged")
