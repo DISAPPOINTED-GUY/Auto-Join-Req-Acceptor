@@ -1,4 +1,4 @@
-from armada.__init__ import InlineKeyboardButton, InlineKeyboardMarkup, bot, filters
+from armada.__init__ import InlineKeyboardButton, InlineKeyboardMarkup, bot, filters, logger
 from armada.utils.access_gate import enforce_access
 from armada.database.users import update_last_active
 from armada.resources.texts.others import START_TEXT
@@ -60,6 +60,9 @@ async def send_start_ui(client, chat_id: int | str, text: str | None = None):
 	formatting and keyboard as the `/start` command.  Pass a custom ``text``
 	to override the default start message (e.g. for personalised paused flows).
 	"""
+	if not bot.is_connected:
+		logger.warning("send_start_ui: skipped send to chat=%s — bot is not connected", chat_id)
+		return
 	effective_text = text if text is not None else START_TEXT
 	try:
 		await send_image(client, chat_id, text=safe_caption(effective_text), reply_markup=_build_start_markup())
