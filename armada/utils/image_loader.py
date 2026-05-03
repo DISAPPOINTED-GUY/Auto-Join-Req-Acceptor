@@ -3,6 +3,7 @@ import random
 import logging
 from typing import Optional
 
+from armada.__init__ import bot
 
 logger = logging.getLogger("armada.image_loader")
 
@@ -55,6 +56,9 @@ async def send_image(client, chat_id: int | str, text: Optional[str] = None, rep
 	Keeps the same UI: sends photo with caption=text and reply_markup when possible.
 	Logs selection and errors for debugging.
 	"""
+	if not bot.is_connected:
+		logger.warning("[IMAGE] skipped send to chat=%s — bot is not connected", chat_id)
+		return
 	try:
 		image_path = get_random_image_path()
 	except FileNotFoundError:

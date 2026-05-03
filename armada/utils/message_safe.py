@@ -2,10 +2,15 @@ import logging
 
 from pyrogram.enums import ParseMode
 
+from armada.__init__ import bot
+
 logger = logging.getLogger(__name__)
 
 
 async def safe_send_message(client, chat_id, text, **kwargs):
+	if not bot.is_connected:
+		logger.warning("safe_send_message: skipped send to chat=%s — bot is not connected", chat_id)
+		return
 	try:
 		return await client.send_message(
 			chat_id=chat_id,
