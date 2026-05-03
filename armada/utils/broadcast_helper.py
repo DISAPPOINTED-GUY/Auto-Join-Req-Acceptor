@@ -1,6 +1,6 @@
 from typing import Any, Iterable
 
-from armada.__init__ import FloodWait, asyncio, active_users_collection, logger
+from armada.__init__ import FloodWait, asyncio, active_users_collection, channels_collection, logger
 from armada.database.users import users_collection
 
 
@@ -100,6 +100,30 @@ async def send_all_broadcast(client, message, state=None) -> dict:
 		{"_id": 0, "user_id": 1},
 	).to_list(length=None)
 	return await send_broadcast(client, user_docs, message, state=state)
+
+
+async def send_normal_broadcast(client, message, state=None) -> dict:
+	"""Broadcast to all registered users (alias for send_all_broadcast)."""
+	user_docs = await users_collection.find(
+		{},
+		{"_id": 0, "user_id": 1},
+	).to_list(length=None)
+	return await send_broadcast(client, user_docs, message, state=state)
+
+
+async def send_channels_active_broadcast(client, message, state=None) -> dict:
+	"""Broadcast to users who own at least one channel/group in the channels collection."""
+	active_ids = await channels_collection.distinct("owner_id")
+	user_docs = await users_collection.find(
+		{"user_id": {"$in": active_ids}},
+		{"_id": 0, "user_id": 1},
+	).to_list(length=None)
+	return await send_broadcast(client, user_docs, message, state=state)
+
+
+async def send_targeted_broadcast(client, target_user_id: int, message, state=None) -> dict:
+	"""Broadcast to a single targeted user by user_id."""
+	return await send_broadcast(client, [{"user_id": target_user_id}], message, state=state)
 
 
 async def stop_broadcast(state: Any) -> bool:
