@@ -384,6 +384,10 @@ async def paused_ping_user_callback(client, callback_query):
         await callback_query.answer("⚠️ Unauthorized", show_alert=True)
         return
 
+    user_id = int(user.id)
+    print("PING_USER:", callback_query.from_user.id)
+    print("SEND_TARGET:", user_id)
+
     # PART 1: Toast — always, immediately, no show_alert
     await callback_query.answer("📨 Admin messaged")
 
@@ -396,16 +400,16 @@ async def paused_ping_user_callback(client, callback_query):
     try:
         # PART 3: User conversion — always, before any condition
         try:
-            await add_user(int(target_user_id))
-            await remove_messaged_user(int(target_user_id))
+            await add_user(user_id)
+            await remove_messaged_user(user_id)
         except Exception:
-            logger.warning("[PAUSE_PING] user=%s channel=%s action=convert_normal_user failed", target_user_id, channel_id, exc_info=True)
+            logger.warning("[PAUSE_PING] user=%s channel=%s action=convert_normal_user failed", user_id, channel_id, exc_info=True)
 
         # PART 4: Send DM to user — always, regardless of notification state
         try:
-            await send_start_ui(client, int(target_user_id), text="📨 Admin has been notified. Please wait.")
+            await send_start_ui(client, user_id, text="📨 Admin has been notified. Please wait.")
         except Exception:
-            logger.warning("[PAUSE_PING] user=%s channel=%s action=send_dm result=failed", target_user_id, channel_id, exc_info=True)
+            logger.warning("[PAUSE_PING] user=%s channel=%s action=send_dm result=failed", user_id, channel_id, exc_info=True)
 
         # PART 5: Admin notification — conditional on all checks below
 
