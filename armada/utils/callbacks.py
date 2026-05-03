@@ -91,6 +91,97 @@ async def _ensure_active_user(client, callback_query) -> bool:
     return await enforce_access(client, callback_query)
 
 
+async def _notify_owner_for_paused_ping(client, channel_id: int, target_user_id: int):
+    """Shared admin notification flow for paused ping. Preserves existing checks and behavior."""
+    # Check 1: Is user still pending?
+    pending = await get_pending_users(channel_id)
+    if int(target_user_id) not in [int(x) for x in (pending or [])]:
+        logger.warning("[PAUSE_PING] user=%s channel=%s check=pending result=failed", target_user_id, channel_id)
+        return
+
+    # Check 2: Are notifications enabled for this channel?
+    if not await get_channel_notifications(channel_id):
+        logger.warning("[PAUSE_PING] user=%s channel=%s check=notifications result=disabled", target_user_id, channel_id)
+        return
+
+    # Check 3: Is user on cooldown (already pinged recently)?
+    if not await can_ping_again(channel_id, target_user_id, cooldown_seconds=300):
+        logger.warning("[PAUSE_PING] user=%s channel=%s check=cooldown result=active", target_user_id, channel_id)
+        return
+
+    # Check 4: Does channel have a valid owner?
+    owner_id = await resolve_owner_id(channel_id)
+    if owner_id is None:
+        logger.warning("[PAUSE_PING] user=%s channel=%s check=owner_id result=missing result=missing_owner_blocked", target_user_id, channel_id)
+        return
+
+    # Check 5: Does the owner have notifications globally enabled?
+    if not await get_user_notifications_enabled(owner_id):
+        logger.warning("[PAUSE_PING] user=%s channel=%s check=owner_notifications result=disabled owner=%s", target_user_id, channel_id, owner_id)
+        return
+
+    # ==== PRE-FLIGHT CHECK: Re-verify critical state before sending ====
+
+    # Re-check pending status (state might have changed)
+    pending_recheck = await get_pending_users(channel_id)
+    if int(target_user_id) not in [int(x) for x in (pending_recheck or [])]:
+        logger.warning("[PAUSE_PING] user=%s channel=%s stage=pre_flight check=pending result=user_no_longer_pending", target_user_id, channel_id)
+        return
+
+    # Re-check owner is still valid
+    if not owner_id or owner_id <= 0:
+        logger.warning("[PAUSE_PING] user=%s channel=%s stage=pre_flight check=owner_id result=invalid owner=%s", target_user_id, channel_id, owner_id)
+        return
+
+    # ==== SEND PHASE: All validations passed, safe to send ====
+
+    # Get channel metadata for display
+    channel_doc = await get_channel(channel_id)
+    # Default to generic label; never expose raw IDs or links
+    channel_name = "Channel"
+    if channel_doc:
+        # Prefer human title, then username
+        ch_title = channel_doc.get("channel_title")
+        ch_username = channel_doc.get("channel_username")
+        if ch_title:
+            channel_name = ch_title
+        elif ch_username:
+            uname = str(ch_username).strip()
+            channel_name = f"@{uname}" if not uname.startswith("@") else uname
+
+    # Attempt to derive a friendly label for the user
+    user_label = "User"
+    try:
+        target_user = await client.get_users(target_user_id)
+        user_label = getattr(target_user, "first_name", user_label)
+    except Exception:
+        pass
+
+    admin_text = (
+        f"<b>⚔️ Join Request Panel</b>\n\n"
+        f"📡 <b>{channel_name}</b>\n"
+        f"👤 <a href=\"tg://user?id={target_user_id}\">{user_label}</a>"
+    )
+
+    keyboard = InlineKeyboardMarkup(
+        [
+            [InlineKeyboardButton("✅ Accept", callback_data=f"paused_admin_accept:{channel_id}:{target_user_id}")],
+            [InlineKeyboardButton("🔕 Disable Notifications", callback_data=f"paused_admin_disable:{channel_id}")],
+        ]
+    )
+
+    # Send admin notification
+    try:
+        await client.send_message(owner_id, admin_text, reply_markup=keyboard, disable_web_page_preview=True)
+    except Exception as exc:
+        logger.error("[PAUSE_PING] user=%s channel=%s stage=send action=notify_owner owner=%s result=send_failed exception=%s", target_user_id, channel_id, owner_id, exc, exc_info=True)
+        return
+
+    # Update ping timestamp for cooldown tracking (one-time per 5-min window)
+    await update_last_ping_time(channel_id, target_user_id)
+    logger.info("[PAUSE_PING] user=%s channel=%s stage=send action=ping_sent owner=%s validation=passed", target_user_id, channel_id, owner_id)
+
+
 @bot.on_callback_query(filters.regex("^verify_force_sub$"))
 async def verify_force_sub_callback(client, callback_query):
     # NOTE: enforce_access is intentionally NOT called here.
@@ -403,7 +494,6 @@ async def paused_ping_user_callback(client, callback_query):
         try:
             await add_user(user_id)
             await remove_messaged_user(user_id)
-            await remove_pending_user(channel_id, user_id)
         except Exception:
             logger.warning("[PAUSE_PING] user=%s channel=%s action=convert_normal_user failed", user_id, channel_id, exc_info=True)
 
@@ -413,88 +503,11 @@ async def paused_ping_user_callback(client, callback_query):
         except Exception:
             logger.warning("[PAUSE_PING] user=%s channel=%s action=send_dm result=failed", user_id, channel_id, exc_info=True)
 
-        # PART 5: Admin notification — conditional on all checks below
-
-        # Check 1: Is user still pending?
-        pending = await get_pending_users(channel_id)
-        if int(target_user_id) not in [int(x) for x in (pending or [])]:
-            logger.warning("[PAUSE_PING] user=%s channel=%s check=pending result=failed", target_user_id, channel_id)
-            return
-
-        # Check 2: Are notifications enabled for this channel?
-        if not await get_channel_notifications(channel_id):
-            logger.warning("[PAUSE_PING] user=%s channel=%s check=notifications result=disabled", target_user_id, channel_id)
-            return
-
-        # Check 3: Is user on cooldown (already pinged recently)?
-        if not await can_ping_again(channel_id, target_user_id, cooldown_seconds=300):
-            logger.warning("[PAUSE_PING] user=%s channel=%s check=cooldown result=active", target_user_id, channel_id)
-            return
-
-        # Check 4: Does channel have a valid owner?
-        owner_id = await resolve_owner_id(channel_id)
-        if owner_id is None:
-            logger.warning("[PAUSE_PING] user=%s channel=%s check=owner_id result=missing result=missing_owner_blocked", target_user_id, channel_id)
-            return
-
-        # Check 5: Does the owner have notifications globally enabled?
-        if not await get_user_notifications_enabled(owner_id):
-            logger.warning("[PAUSE_PING] user=%s channel=%s check=owner_notifications result=disabled owner=%s", target_user_id, channel_id, owner_id)
-            return
-
-        # ==== PRE-FLIGHT CHECK: Re-verify critical state before sending ====
-
-        # Re-check pending status (state might have changed)
-        pending_recheck = await get_pending_users(channel_id)
-        if int(target_user_id) not in [int(x) for x in (pending_recheck or [])]:
-            logger.warning("[PAUSE_PING] user=%s channel=%s stage=pre_flight check=pending result=user_no_longer_pending", target_user_id, channel_id)
-            return
-
-        # Re-check owner is still valid
-        if not owner_id or owner_id <= 0:
-            logger.warning("[PAUSE_PING] user=%s channel=%s stage=pre_flight check=owner_id result=invalid owner=%s", target_user_id, channel_id, owner_id)
-            return
-
-        # ==== SEND PHASE: All validations passed, safe to send ====
-
-        # Get channel metadata for display
-        channel_doc = await get_channel(channel_id)
-        # Default to generic label; never expose raw IDs or links
-        channel_name = "Channel"
-        if channel_doc:
-            # Prefer human title, then username
-            ch_title = channel_doc.get("channel_title")
-            ch_username = channel_doc.get("channel_username")
-            if ch_title:
-                channel_name = ch_title
-            elif ch_username:
-                uname = str(ch_username).strip()
-                channel_name = f"@{uname}" if not uname.startswith("@") else uname
-
-        user_label = getattr(user, "first_name", "User")
-        admin_text = (
-            f"<b>⚔️ Join Request Panel</b>\n\n"
-            f"📡 <b>{channel_name}</b>\n"
-            f"👤 <a href=\"tg://user?id={target_user_id}\">{user_label}</a>"
-        )
-
-        keyboard = InlineKeyboardMarkup(
-            [
-                [InlineKeyboardButton("✅ Accept", callback_data=f"paused_admin_accept:{channel_id}:{target_user_id}")],
-                [InlineKeyboardButton("🔕 Disable Notifications", callback_data=f"paused_admin_disable:{channel_id}")],
-            ]
-        )
-
-        # Send admin notification
+        # Delegate admin notification flow to shared helper
         try:
-            await client.send_message(owner_id, admin_text, reply_markup=keyboard, disable_web_page_preview=True)
-        except Exception as exc:
-            logger.error("[PAUSE_PING] user=%s channel=%s stage=send action=notify_owner owner=%s result=send_failed exception=%s", target_user_id, channel_id, owner_id, exc, exc_info=True)
-            return
-
-        # Update ping timestamp for cooldown tracking (one-time per 5-min window)
-        await update_last_ping_time(channel_id, target_user_id)
-        logger.info("[PAUSE_PING] user=%s channel=%s stage=send action=ping_sent owner=%s validation=passed", target_user_id, channel_id, owner_id)
+            await _notify_owner_for_paused_ping(client, channel_id, target_user_id)
+        except Exception:
+            logger.warning("[PAUSE_PING] notify_helper_failed", exc_info=True)
     except Exception:
         logger.warning("[PAUSE_PING] action=failed", exc_info=True)
 
