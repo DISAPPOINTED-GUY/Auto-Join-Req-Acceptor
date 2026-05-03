@@ -1,6 +1,8 @@
 from armada.__init__ import InlineKeyboardButton, InlineKeyboardMarkup, async_user_state_collection, bot, filters, logger
-from armada.database.active_users import set_status as set_channel_status, get_user_notifications_enabled
+from armada.database.active_users import set_status as set_channel_status, get_user_notifications_enabled, increment_accept
 from armada.database.pending_paused import clear_channel as clear_pending_channel, get_channel_notifications, get_pending_users, remove_pending_user
+from armada.database.channels import increment_channel_accept_count
+from armada.database.system import increment_total_accepted
 from armada.database.user_channels import get_user_channels as get_user_channels_data
 from armada.utils.access_gate import enforce_access
 from armada.utils.channel_utils import can_control_channel, cache_channel_title_if_missing, get_channel_name, resolve_channel
@@ -214,7 +216,7 @@ async def _resolve_target_channel(client, message, channel_input: str | None) ->
 	return int(channel_id), str(channel_name)
 
 
-async def _accept_pending_users(client, channel_id: int, pending_users: list[int], limit: int | None = None) -> int:
+async def _accept_pending_users(client, channel_id: int, pending_users: list[int], owner_id: int, limit: int | None = None) -> int:
 	accepted = 0
 	for user_id in pending_users:
 		if limit is not None and accepted >= limit:
@@ -225,6 +227,10 @@ async def _accept_pending_users(client, channel_id: int, pending_users: list[int
 			await client.approve_chat_join_request(channel_id, int(user_id))
 			accepted += 1
 			logger.info(f"[PAUSE_QUEUE] user={user_id} channel={channel_id} action=approve result=success")
+			# Update stats after successful approval
+			await increment_accept(owner_id, channel_id)
+			await increment_channel_accept_count(channel_id)
+			await increment_total_accepted()
 			processed = True
 		except Exception:
 			logger.warning(f"[PAUSE_QUEUE] user={user_id} channel={channel_id} action=approve result=failed")
@@ -241,7 +247,7 @@ async def _accept_pending_users(client, channel_id: int, pending_users: list[int
 	return accepted
 
 
-async def _process_accept_queue(client, channel_id: int, requested: int | None = None) -> tuple[int, int, int]:
+async def _process_accept_queue(client, channel_id: int, owner_id: int, requested: int | None = None) -> tuple[int, int, int]:
 	pending_users = await get_pending_users(channel_id)
 	accepted = 0
 	failed = 0
@@ -253,6 +259,10 @@ async def _process_accept_queue(client, channel_id: int, requested: int | None =
 			await client.approve_chat_join_request(channel_id, int(user_id))
 			accepted += 1
 			logger.info("[PAUSE_QUEUE] user=%s channel=%s action=approve result=success", user_id, channel_id)
+			# Update stats after successful approval
+			await increment_accept(owner_id, channel_id)
+			await increment_channel_accept_count(channel_id)
+			await increment_total_accepted()
 		except Exception:
 			failed += 1
 			logger.warning("[PAUSE_QUEUE] user=%s channel=%s action=approve result=failed", user_id, channel_id)
@@ -531,7 +541,7 @@ async def acceptall_command(client, message):
 	user_id = int(user.id)
 	pending_users = await get_pending_users(channel_id)
 	status_message = await message.reply("⚡ Accepting all pending requests...")
-	accepted = await _accept_pending_users(client, channel_id, pending_users, None)
+	accepted = await _accept_pending_users(client, channel_id, pending_users, user_id, None)
 	if accepted <= 0:
 		logger.info("[CONTROL] user=%s channel=%s action=acceptall result=no_pending_users", user_id, channel_id)
 		await _safe_update_message(client, status_message, "No pending users.")
@@ -588,7 +598,7 @@ async def accept_command(client, message):
 		return
 	
 	user_id = int(user.id)
-	accepted, failed, remaining = await _process_accept_queue(client, channel_id, requested=limit)
+	accepted, failed, remaining = await _process_accept_queue(client, channel_id, user_id, requested=limit)
 	if accepted <= 0:
 		logger.info("[CONTROL] user=%s channel=%s action=accept result=no_pending_users limit=%s", user_id, channel_id, limit)
 		await message.reply("No pending users.")
