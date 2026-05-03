@@ -113,6 +113,28 @@ async def start_command(client, message):
         # Important: return immediately to avoid sending default UI
         return
 
+    # NORMAL START FLOW (only runs when NOT deep-link)
+    try:
+        await add_user(int(user.id))
+    except Exception:
+        logger.warning("/start: add_user failed for %s", user.id, exc_info=True)
+
+    try:
+        await remove_messaged_user(int(user.id))
+    except Exception:
+        logger.warning("/start: remove_messaged_user failed for %s", user.id, exc_info=True)
+
+    try:
+        await clear_force_sub_prompt(int(user.id))
+    except Exception:
+        logger.warning("/start: clear_force_sub_prompt failed for %s", user.id, exc_info=True)
+
+    # SEND DEFAULT UI
+    try:
+        await send_start_ui(client, int(user.id))
+    except Exception:
+        logger.warning("/start: send_start_ui failed for %s", user.id, exc_info=True)
+
 async def send_start_ui(client, chat_id: int | str, text: str | None = None):
 	"""Send the same UI and content as `/start` to `chat_id`.
 
