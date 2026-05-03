@@ -1,6 +1,7 @@
+import asyncio
+asyncio.set_event_loop(asyncio.new_event_loop())
 import os
 import logging
-import asyncio
 
 from pyrogram import Client, filters
 from pyrogram.types import InlineKeyboardMarkup, InlineKeyboardButton
