@@ -11,6 +11,11 @@ from armada.utils.ui_builder import build_stats_channel_keyboard
 # =========================
 @bot.on_message(filters.command("stats"))
 async def stats_command(client, message):
+    logger.info(
+        "[CMD] /stats user=%s chat=%s",
+        getattr(getattr(message, "from_user", None), "id", None),
+        getattr(getattr(message, "chat", None), "id", None),
+    )
     if not await enforce_access(client, message):
         return
 

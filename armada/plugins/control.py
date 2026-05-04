@@ -287,6 +287,11 @@ async def _notifications_enabled_for_user(client, user_id: int) -> bool:
 
 @bot.on_message(filters.command("notifications"))
 async def notifications_command(client, message):
+	logger.info(
+		"[CMD] /notifications user=%s chat=%s",
+		getattr(getattr(message, "from_user", None), "id", None),
+		getattr(getattr(message, "chat", None), "id", None),
+	)
 	if not await enforce_access(client, message):
 		return
 
@@ -449,6 +454,11 @@ async def accept_count_message(client, message):
 
 @bot.on_message(filters.command("pause"))
 async def pause_command(client, message):
+	logger.info(
+		"[CMD] /pause user=%s chat=%s",
+		getattr(getattr(message, "from_user", None), "id", None),
+		getattr(getattr(message, "chat", None), "id", None),
+	)
 	if not await enforce_access(client, message):
 		return
 
@@ -478,6 +488,11 @@ async def pause_command(client, message):
 
 @bot.on_message(filters.command("resume"))
 async def resume_command(client, message):
+	logger.info(
+		"[CMD] /resume user=%s chat=%s",
+		getattr(getattr(message, "from_user", None), "id", None),
+		getattr(getattr(message, "chat", None), "id", None),
+	)
 	if not await enforce_access(client, message):
 		return
 
@@ -507,6 +522,11 @@ async def resume_command(client, message):
 
 @bot.on_message(filters.command("acceptall"))
 async def acceptall_command(client, message):
+	logger.info(
+		"[CMD] /acceptall user=%s chat=%s",
+		getattr(getattr(message, "from_user", None), "id", None),
+		getattr(getattr(message, "chat", None), "id", None),
+	)
 	if not await enforce_access(client, message):
 		return
 
@@ -544,6 +564,11 @@ async def acceptall_command(client, message):
 
 @bot.on_message(filters.command("accept"))
 async def accept_command(client, message):
+	logger.info(
+		"[CMD] /accept user=%s chat=%s",
+		getattr(getattr(message, "from_user", None), "id", None),
+		getattr(getattr(message, "chat", None), "id", None),
+	)
 	if not await enforce_access(client, message):
 		return
 

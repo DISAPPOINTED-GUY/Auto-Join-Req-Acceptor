@@ -15,10 +15,10 @@ def _help_main_keyboard() -> InlineKeyboardMarkup:
 
 @bot.on_message(filters.private & filters.command("help"))
 async def help_command(client, message):
+	logger.info(
+		"[CMD] /help user=%s chat=%s",
+		getattr(getattr(message, "from_user", None), "id", None),
+		getattr(getattr(message, "chat", None), "id", None),
+	)
 	# Help should always be accessible; do not gate behind enforce_access
-	try:
-		user = getattr(message, "from_user", None)
-		logger.info("[HELP_CMD] invoked by user=%s", getattr(user, "id", None))
-	except Exception:
-		pass
 	await message.reply(HELP_MAIN_TEXT, reply_markup=_help_main_keyboard())

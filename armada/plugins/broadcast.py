@@ -182,6 +182,11 @@ async def _run_broadcast(client, audience_type: str, reply_message, status_messa
 
 @bot.on_message(filters.command("broadcast"))
 async def broadcast_command(client, message):
+	logger.info(
+		"[CMD] /broadcast user=%s chat=%s",
+		getattr(getattr(message, "from_user", None), "id", None),
+		getattr(getattr(message, "chat", None), "id", None),
+	)
 	if not await enforce_access(client, message):
 		return
 
@@ -381,6 +386,11 @@ async def broadcast_target_reply(client, message):
 @bot.on_message(filters.command("active_broadcast"))
 async def active_broadcast_command(client, message):
 	global LOCAL_BROADCAST_RUNNING
+	logger.info(
+		"[CMD] /active_broadcast user=%s chat=%s",
+		getattr(getattr(message, "from_user", None), "id", None),
+		getattr(getattr(message, "chat", None), "id", None),
+	)
 	if not await enforce_access(client, message):
 		return
 
@@ -430,6 +440,11 @@ async def active_broadcast_command(client, message):
 @bot.on_message(filters.command("stop"))
 async def stop_broadcast_command(client, message):
 	global LOCAL_BROADCAST_RUNNING
+	logger.info(
+		"[CMD] /stop user=%s chat=%s",
+		getattr(getattr(message, "from_user", None), "id", None),
+		getattr(getattr(message, "chat", None), "id", None),
+	)
 	if not await enforce_access(client, message):
 		return
 
