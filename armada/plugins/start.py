@@ -1,7 +1,7 @@
 from armada.__init__ import InlineKeyboardButton, InlineKeyboardMarkup, bot, filters, logger
 from armada.utils.access_gate import enforce_access
 from armada.database.users import update_last_active, add_user
-from armada.database.messaged_users import remove_messaged_user
+from armada.database.messaged_users import add_messaged_user, remove_messaged_user
 from armada.database.pending_paused import remove_pending_user
 from armada.utils.force_sub import clear_force_sub_prompt, _get_last_prompt_state
 from armada.utils.message_safe import safe_send_message
@@ -109,7 +109,12 @@ async def start_command(client, message):
 
             # Send exact confirmation message to user (preserve formatting)
             try:
-                await safe_send_message(client, user_id, "**📨 Admin has been notified✅. Please wait.**")
+                sent = await safe_send_message(client, user_id, "**📨 Admin has been notified✅. Please wait.**")
+                if sent:
+                    try:
+                        await add_messaged_user(user_id)
+                    except Exception:
+                        logger.warning("/start ping: add_messaged_user failed for %s", user_id, exc_info=True)
             except Exception:
                 logger.warning("/start ping: safe_send_message failed for %s", user_id, exc_info=True)
 
@@ -141,22 +146,33 @@ async def start_command(client, message):
         logger.warning("/start: send_start_ui failed for %s", user.id, exc_info=True)
 
 async def send_start_ui(client, chat_id: int | str, text: str | None = None):
-	"""Send the same UI and content as `/start` to `chat_id`.
+    """Send the same UI and content as `/start` to `chat_id`.
 
-	This helper is safe to call from other modules and respects the same
-	formatting and keyboard as the `/start` command.  Pass a custom ``text``
-	to override the default start message (e.g. for personalised paused flows).
-	"""
-	if not bot.is_connected:
-		logger.warning("send_start_ui: skipped send to chat=%s — bot is not connected", chat_id)
-		return
-	effective_text = text if text is not None else START_TEXT
-	try:
-		await send_image(client, chat_id, text=safe_caption(effective_text), reply_markup=_build_start_markup())
-	except Exception:
-		# Fallback to plain text if send_image fails
-		try:
-			await client.send_message(chat_id, safe_caption(effective_text), reply_markup=_build_start_markup())
-		except Exception:
-			# swallow — caller should handle logging
-			pass
+    This helper is safe to call from other modules and respects the same
+    formatting and keyboard as the `/start` command.  Pass a custom ``text``
+    to override the default start message (e.g. for personalised paused flows).
+    """
+    if not bot.is_connected:
+        logger.warning("send_start_ui: skipped send to chat=%s — bot is not connected", chat_id)
+        return False
+    effective_text = text if text is not None else START_TEXT
+    try:
+        await send_image(client, chat_id, text=safe_caption(effective_text), reply_markup=_build_start_markup())
+        try:
+            await add_messaged_user(int(chat_id))
+        except Exception:
+            logger.warning("send_start_ui: add_messaged_user failed for chat=%s", chat_id, exc_info=True)
+        return True
+    except Exception:
+        # Fallback to plain text if send_image fails
+        try:
+            await client.send_message(chat_id, safe_caption(effective_text), reply_markup=_build_start_markup())
+            try:
+                await add_messaged_user(int(chat_id))
+            except Exception:
+                logger.warning("send_start_ui: add_messaged_user failed for chat=%s", chat_id, exc_info=True)
+            return True
+        except Exception:
+            # swallow — caller should handle logging
+            pass
+    return False

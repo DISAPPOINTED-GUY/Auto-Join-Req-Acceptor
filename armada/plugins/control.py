@@ -419,7 +419,7 @@ async def control_channel_callback(client, callback_query):
 	await callback_query.answer()
 
 
-@bot.on_message(filters.text & ~filters.regex(r"^/"))
+@bot.on_message(filters.text & ~filters.regex(r"^/"), group=1)
 async def accept_count_message(client, message):
 	user = getattr(message, "from_user", None)
 	if not user:

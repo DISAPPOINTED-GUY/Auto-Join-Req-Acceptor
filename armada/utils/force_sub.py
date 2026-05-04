@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
 from armada.__init__ import FORCE_SUB_CHANNELS, InlineKeyboardButton, InlineKeyboardMarkup, async_user_state_collection, logger
+from armada.database.messaged_users import add_messaged_user
 from armada.utils.message_safe import safe_send_message
 from pymongo.errors import DuplicateKeyError
 from pyrogram.errors import MessageNotModified, UserNotParticipant
@@ -328,6 +329,10 @@ async def send_force_sub_prompt(client, update) -> bool:
 
 		if hasattr(update, "reply"):
 			sent = await update.reply(text, reply_markup=markup)
+			try:
+				await add_messaged_user(int(user_id))
+			except Exception:
+				logger.warning("Failed to record messaged user %s", user_id, exc_info=True)
 			chat = getattr(sent, "chat", None)
 			chat_id = getattr(chat, "id", None)
 			message_id = getattr(sent, "id", None)
@@ -336,6 +341,11 @@ async def send_force_sub_prompt(client, update) -> bool:
 			return True
 
 		sent = await safe_send_message(client, user_id, text, reply_markup=markup)
+		if sent:
+			try:
+				await add_messaged_user(int(user_id))
+			except Exception:
+				logger.warning("Failed to record messaged user %s", user_id, exc_info=True)
 		chat = getattr(sent, "chat", None)
 		chat_id = getattr(chat, "id", None)
 		message_id = getattr(sent, "id", None)

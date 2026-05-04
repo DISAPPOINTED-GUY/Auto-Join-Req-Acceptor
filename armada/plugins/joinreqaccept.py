@@ -164,7 +164,12 @@ async def join_request_handler(client, request):
 						keyboard = InlineKeyboardMarkup(
 							[[InlineKeyboardButton("⚡ Ping Admin", callback_data=f"ping_paused:{channel_id}:{user_id}")]]
 						)
-					await safe_send_message(client, user_id, wait_text, reply_markup=keyboard)
+					sent = await safe_send_message(client, user_id, wait_text, reply_markup=keyboard)
+					if sent:
+						try:
+							await add_messaged_user(user_id)
+						except Exception:
+							logger.warning("Failed to record messaged user %s", user_id, exc_info=True)
 				except Exception:
 					logger.warning("[FORCE_SUB_PAUSE] user=%s channel=%s action=notify_wait result=failed", user_id, channel_id, exc_info=True)
 			try:
@@ -254,7 +259,12 @@ async def join_request_handler(client, request):
 						keyboard = InlineKeyboardMarkup(
 							[[InlineKeyboardButton("⚡ Ping Admin", callback_data=f"ping_paused:{channel_id}:{user_id}")]]
 						)
-					await safe_send_message(client, user_id, wait_text, reply_markup=keyboard)
+					sent = await safe_send_message(client, user_id, wait_text, reply_markup=keyboard)
+					if sent:
+						try:
+							await add_messaged_user(user_id)
+						except Exception:
+							logger.warning("Failed to record messaged user %s", user_id, exc_info=True)
 				except Exception:
 					logger.warning("[PAUSE_QUEUE] user=%s channel=%s action=notify_wait result=failed", user_id, channel_id, exc_info=True)
 			return
