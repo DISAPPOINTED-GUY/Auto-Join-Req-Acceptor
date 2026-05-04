@@ -1,4 +1,4 @@
-from armada.__init__ import bot, filters, InlineKeyboardMarkup, InlineKeyboardButton
+from armada.__init__ import bot, filters, InlineKeyboardMarkup, InlineKeyboardButton, logger
 from armada.utils.auth import is_emperor, verify_active_user
 from armada.utils.access_gate import enforce_access
 from armada.utils.stats_helper import get_user_stats

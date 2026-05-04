@@ -13,6 +13,8 @@ def _help_main_keyboard() -> InlineKeyboardMarkup:
 	)
 
 
+logger.warning("FILTER BLOCK: handler=help_command reason=chat_type_mismatch")
+
 @bot.on_message(filters.private & filters.command("help"))
 async def help_command(client, message):
 	logger.info(

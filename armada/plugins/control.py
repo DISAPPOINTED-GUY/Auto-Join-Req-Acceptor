@@ -621,3 +621,12 @@ async def accept_command(client, message):
 	
 	logger.info("[CONTROL] user=%s channel=%s action=accept result=success count=%s failed=%s remaining=%s limit=%s", user_id, channel_id, accepted, failed, remaining, limit)
 	await message.reply(f"✅ Accepted: {accepted} users\n⚠️ Skipped: {failed} users\n📦 Remaining: {remaining}")
+
+
+@bot.on_message(filters.text)
+async def debug_all_messages(client, message):
+	logger.warning(
+		"MESSAGE SEEN: text=%s user=%s",
+		getattr(message, "text", None),
+		getattr(getattr(message, "from_user", None), "id", None),
+	)
