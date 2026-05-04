@@ -136,16 +136,18 @@ async def _run_broadcast(client, audience_type: str, reply_message, status_messa
 		return bool(s.get("stop", False))
 
 	broadcast_state = _make_state_callbacks(progress_callback, stop_checker)
+	text = reply_message.text or reply_message.caption or ""
+	result = {"success": 0, "failed": 0}
 
 	logger.info("Broadcast started — audience: %s", audience_type)
 
 	try:
 		if audience_type == "broadcast_all":
-			result = await send_all_broadcast(client, reply_message, state=broadcast_state)
+			result = await send_all_broadcast(client, text, state=broadcast_state)
 		elif audience_type == "broadcast_normal":
-			result = await send_normal_broadcast(client, reply_message, state=broadcast_state)
+			result = await send_normal_broadcast(client, text, state=broadcast_state)
 		elif audience_type == "broadcast_active":
-			result = await send_channels_active_broadcast(client, reply_message, state=broadcast_state)
+			result = await send_channels_active_broadcast(client, text, state=broadcast_state)
 
 		logger.info(
 			"Broadcast completed — audience: %s | total targeted: %d | success: %d | failed: %d",
@@ -335,6 +337,8 @@ async def broadcast_target_reply(client, message):
 		await message.reply("⚠️ Could not retrieve the original message. Please run /broadcast again.")
 		return
 
+	text = reply_message.text or reply_message.caption or ""
+
 	async with BROADCAST_LOCK:
 		state = await get_broadcast_state()
 		if state.get("running"):
@@ -353,9 +357,10 @@ async def broadcast_target_reply(client, message):
 
 	logger.info("Broadcast started — audience: targeted | target_user_id: %d", target_id)
 
+	result = {"success": 0, "failed": 0}
 	status_msg = await message.reply("⏳ Sending to targeted user…")
 	try:
-		result = await send_targeted_broadcast(client, target_id, reply_message, state=broadcast_state)
+		result = await send_targeted_broadcast(client, target_id, text, state=broadcast_state)
 
 		logger.info(
 			"Broadcast completed — audience: targeted | target_user_id: %d | success: %d | failed: %d",
@@ -420,7 +425,7 @@ async def active_broadcast_command(client, message):
 	try:
 		result = await send_active_broadcast(
 			client,
-			reply,
+			reply.text or reply.caption or "",
 			state={
 				"progress_callback": progress_callback,
 				"stop_checker": stop_checker,
