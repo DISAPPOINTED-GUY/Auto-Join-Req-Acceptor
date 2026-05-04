@@ -18,7 +18,7 @@ def _extract_user_id(user: Any) -> int | None:
 	return None
 
 
-async def send_broadcast(client, users: Iterable[Any], message, state=None) -> dict:
+async def _send_broadcast_with_sender(client, users: Iterable[Any], sender, state=None) -> dict:
 	success = 0
 	failed = 0
 	progress_callback = None
@@ -52,7 +52,7 @@ async def send_broadcast(client, users: Iterable[Any], message, state=None) -> d
 			continue
 
 		try:
-			await client.send_message(user_id, message)
+			await sender(user_id)
 			success += 1
 			if isinstance(state, dict):
 				state["success"] = success
@@ -62,7 +62,7 @@ async def send_broadcast(client, users: Iterable[Any], message, state=None) -> d
 			wait_for = int(getattr(e, "value", 1) or 1)
 			await asyncio.sleep(wait_for)
 			try:
-				await client.send_message(user_id, message)
+				await sender(user_id)
 				success += 1
 				if isinstance(state, dict):
 					state["success"] = success
@@ -86,12 +86,53 @@ async def send_broadcast(client, users: Iterable[Any], message, state=None) -> d
 	return {"success": success, "failed": failed}
 
 
+async def send_broadcast(client, users: Iterable[Any], message, state=None) -> dict:
+	async def _sender(user_id: int):
+		await client.send_message(user_id, message)
+
+	return await _send_broadcast_with_sender(client, users, _sender, state=state)
+
+
+async def send_broadcast_from_message(
+	client,
+	users: Iterable[Any],
+	from_chat_id: int,
+	message_id: int,
+	hide_forward: bool,
+	state=None,
+) -> dict:
+	from_chat_id = int(from_chat_id)
+	message_id = int(message_id)
+
+	async def _sender(user_id: int):
+		if hide_forward:
+			await client.copy_message(user_id, from_chat_id, message_id)
+		else:
+			await client.forward_messages(user_id, from_chat_id, [message_id])
+
+	return await _send_broadcast_with_sender(client, users, _sender, state=state)
+
+
 async def send_active_broadcast(client, message, state=None) -> dict:
 	user_docs = await active_users_collection.find(
 		{},
 		{"_id": 0, "user_id": 1},
 	).to_list(length=None)
 	return await send_broadcast(client, user_docs, message, state=state)
+
+
+async def send_active_broadcast_from_message(
+	client,
+	from_chat_id: int,
+	message_id: int,
+	hide_forward: bool,
+	state=None,
+) -> dict:
+	user_docs = await active_users_collection.find(
+		{},
+		{"_id": 0, "user_id": 1},
+	).to_list(length=None)
+	return await send_broadcast_from_message(client, user_docs, from_chat_id, message_id, hide_forward, state=state)
 
 
 async def send_all_broadcast(client, message, state=None) -> dict:
@@ -102,6 +143,20 @@ async def send_all_broadcast(client, message, state=None) -> dict:
 	return await send_broadcast(client, user_docs, message, state=state)
 
 
+async def send_all_broadcast_from_message(
+	client,
+	from_chat_id: int,
+	message_id: int,
+	hide_forward: bool,
+	state=None,
+) -> dict:
+	user_docs = await users_collection.find(
+		{},
+		{"_id": 0, "user_id": 1},
+	).to_list(length=None)
+	return await send_broadcast_from_message(client, user_docs, from_chat_id, message_id, hide_forward, state=state)
+
+
 async def send_normal_broadcast(client, message, state=None) -> dict:
 	"""Broadcast to all registered users (alias for send_all_broadcast)."""
 	user_docs = await users_collection.find(
@@ -109,6 +164,20 @@ async def send_normal_broadcast(client, message, state=None) -> dict:
 		{"_id": 0, "user_id": 1},
 	).to_list(length=None)
 	return await send_broadcast(client, user_docs, message, state=state)
+
+
+async def send_normal_broadcast_from_message(
+	client,
+	from_chat_id: int,
+	message_id: int,
+	hide_forward: bool,
+	state=None,
+) -> dict:
+	user_docs = await users_collection.find(
+		{},
+		{"_id": 0, "user_id": 1},
+	).to_list(length=None)
+	return await send_broadcast_from_message(client, user_docs, from_chat_id, message_id, hide_forward, state=state)
 
 
 async def send_channels_active_broadcast(client, message, state=None) -> dict:
@@ -121,9 +190,44 @@ async def send_channels_active_broadcast(client, message, state=None) -> dict:
 	return await send_broadcast(client, user_docs, message, state=state)
 
 
+async def send_channels_active_broadcast_from_message(
+	client,
+	from_chat_id: int,
+	message_id: int,
+	hide_forward: bool,
+	state=None,
+) -> dict:
+	"""Broadcast to users who own at least one channel/group in the channels collection."""
+	active_ids = await channels_collection.distinct("owner_id")
+	user_docs = await users_collection.find(
+		{"user_id": {"$in": active_ids}},
+		{"_id": 0, "user_id": 1},
+	).to_list(length=None)
+	return await send_broadcast_from_message(client, user_docs, from_chat_id, message_id, hide_forward, state=state)
+
+
 async def send_targeted_broadcast(client, target_user_id: int, message, state=None) -> dict:
 	"""Broadcast to a single targeted user by user_id."""
 	return await send_broadcast(client, [{"user_id": target_user_id}], message, state=state)
+
+
+async def send_targeted_broadcast_from_message(
+	client,
+	target_user_id: int,
+	from_chat_id: int,
+	message_id: int,
+	hide_forward: bool,
+	state=None,
+) -> dict:
+	"""Broadcast to a single targeted user by user_id."""
+	return await send_broadcast_from_message(
+		client,
+		[{"user_id": target_user_id}],
+		from_chat_id,
+		message_id,
+		hide_forward,
+		state=state,
+	)
 
 
 async def stop_broadcast(state: Any) -> bool:

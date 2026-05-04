@@ -11,9 +11,13 @@ from armada.utils.auth import is_emperor
 from armada.utils.broadcast_helper import (
 	send_active_broadcast,
 	send_all_broadcast,
+	send_all_broadcast_from_message,
 	send_normal_broadcast,
+	send_normal_broadcast_from_message,
 	send_channels_active_broadcast,
+	send_channels_active_broadcast_from_message,
 	send_targeted_broadcast,
+	send_targeted_broadcast_from_message,
 )
 
 
@@ -33,6 +37,33 @@ def _audience_keyboard() -> InlineKeyboardMarkup:
 			[InlineKeyboardButton("🎯 Targeted User", callback_data="broadcast_target")],
 		]
 	)
+
+
+def _forward_choice_keyboard() -> InlineKeyboardMarkup:
+	return InlineKeyboardMarkup(
+		[
+			[
+				InlineKeyboardButton("Yes", callback_data="broadcast_forward_yes"),
+				InlineKeyboardButton("No", callback_data="broadcast_forward_no"),
+			],
+		]
+	)
+
+
+def _is_channel_forward(message) -> bool:
+	return bool(getattr(message, "forward_from_chat", None))
+
+
+def _is_user_origin_message(message) -> bool:
+	if _is_channel_forward(message):
+		return False
+	if getattr(message, "forward_from_user", None) is not None:
+		return True
+	if getattr(message, "forward_from", None) is not None:
+		return True
+	if getattr(message, "forward_sender_name", None):
+		return True
+	return getattr(message, "from_user", None) is not None
 
 
 # ── User-state helpers (stored in async_user_state_collection) ───────────────
@@ -60,7 +91,46 @@ async def _get_broadcast_pending(user_id: int) -> dict | None:
 	return doc or None
 
 
-async def _save_broadcast_awaiting_target(user_id: int, chat_id: int, message_id: int) -> None:
+async def _save_broadcast_forward_choice(
+	user_id: int,
+	chat_id: int,
+	message_id: int,
+	audience_type: str,
+) -> None:
+	await async_user_state_collection.update_one(
+		{"user_id": int(user_id)},
+		{
+			"$set": {
+				"user_id": int(user_id),
+				"mode": "broadcast_forward_choice",
+				"broadcast_chat_id": int(chat_id),
+				"broadcast_message_id": int(message_id),
+				"broadcast_audience": str(audience_type),
+			}
+		},
+		upsert=True,
+	)
+
+
+async def _get_broadcast_forward_choice(user_id: int) -> dict | None:
+	doc = await async_user_state_collection.find_one(
+		{"user_id": int(user_id), "mode": "broadcast_forward_choice"},
+		{
+			"_id": 0,
+			"broadcast_chat_id": 1,
+			"broadcast_message_id": 1,
+			"broadcast_audience": 1,
+		},
+	)
+	return doc or None
+
+
+async def _save_broadcast_awaiting_target(
+	user_id: int,
+	chat_id: int,
+	message_id: int,
+	hide_forward: bool,
+) -> None:
 	await async_user_state_collection.update_one(
 		{"user_id": int(user_id)},
 		{
@@ -69,6 +139,7 @@ async def _save_broadcast_awaiting_target(user_id: int, chat_id: int, message_id
 				"mode": "broadcast_awaiting_target",
 				"broadcast_chat_id": int(chat_id),
 				"broadcast_message_id": int(message_id),
+				"broadcast_hide_forward": bool(hide_forward),
 			}
 		},
 		upsert=True,
@@ -78,7 +149,12 @@ async def _save_broadcast_awaiting_target(user_id: int, chat_id: int, message_id
 async def _get_broadcast_awaiting_target(user_id: int) -> dict | None:
 	doc = await async_user_state_collection.find_one(
 		{"user_id": int(user_id), "mode": "broadcast_awaiting_target"},
-		{"_id": 0, "broadcast_chat_id": 1, "broadcast_message_id": 1},
+		{
+			"_id": 0,
+			"broadcast_chat_id": 1,
+			"broadcast_message_id": 1,
+			"broadcast_hide_forward": 1,
+		},
 	)
 	return doc or None
 
@@ -91,6 +167,8 @@ async def _clear_broadcast_state(user_id: int) -> None:
 				"mode": "",
 				"broadcast_chat_id": "",
 				"broadcast_message_id": "",
+				"broadcast_audience": "",
+				"broadcast_hide_forward": "",
 			}
 		},
 		upsert=False,
@@ -113,7 +191,15 @@ def _make_state_callbacks(progress_callback, stop_checker):
 	}
 
 
-async def _run_broadcast(client, audience_type: str, reply_message, status_message, user_id: int) -> None:
+async def _run_broadcast(
+	client,
+	audience_type: str,
+	from_chat_id: int,
+	message_id: int,
+	status_message,
+	user_id: int,
+	hide_forward: bool,
+) -> None:
 	"""Execute the broadcast for the given audience type and report results."""
 	global LOCAL_BROADCAST_RUNNING
 
@@ -136,18 +222,35 @@ async def _run_broadcast(client, audience_type: str, reply_message, status_messa
 		return bool(s.get("stop", False))
 
 	broadcast_state = _make_state_callbacks(progress_callback, stop_checker)
-	text = reply_message.text or reply_message.caption or ""
 	result = {"success": 0, "failed": 0}
 
 	logger.info("Broadcast started — audience: %s", audience_type)
 
 	try:
 		if audience_type == "broadcast_all":
-			result = await send_all_broadcast(client, text, state=broadcast_state)
+			result = await send_all_broadcast_from_message(
+				client,
+				from_chat_id,
+				message_id,
+				hide_forward,
+				state=broadcast_state,
+			)
 		elif audience_type == "broadcast_normal":
-			result = await send_normal_broadcast(client, text, state=broadcast_state)
+			result = await send_normal_broadcast_from_message(
+				client,
+				from_chat_id,
+				message_id,
+				hide_forward,
+				state=broadcast_state,
+			)
 		elif audience_type == "broadcast_active":
-			result = await send_channels_active_broadcast(client, text, state=broadcast_state)
+			result = await send_channels_active_broadcast_from_message(
+				client,
+				from_chat_id,
+				message_id,
+				hide_forward,
+				state=broadcast_state,
+			)
 
 		logger.info(
 			"Broadcast completed — audience: %s | total targeted: %d | success: %d | failed: %d",
@@ -232,9 +335,6 @@ async def broadcast_audience_callback(client, callback_query):
 		await callback_query.answer("⚠️ Session expired. Please run /broadcast again.", show_alert=True)
 		return
 
-	await _clear_broadcast_state(user_id)
-	await callback_query.answer()
-
 	# Retrieve the stored reply message
 	chat_id = pending["broadcast_chat_id"]
 	message_id = pending["broadcast_message_id"]
@@ -248,12 +348,92 @@ async def broadcast_audience_callback(client, callback_query):
 			pass
 		return
 
+	is_channel_forward = _is_channel_forward(reply_message)
+	is_user_origin = _is_user_origin_message(reply_message)
+
+	if is_channel_forward or not is_user_origin:
+		await _clear_broadcast_state(user_id)
+		await callback_query.answer()
+		try:
+			await callback_query.message.edit_text("⏳ Broadcast in progress…")
+		except Exception:
+			pass
+
+		await _run_broadcast(
+			client,
+			audience_type,
+			chat_id,
+			message_id,
+			callback_query.message,
+			user_id,
+			False,
+		)
+		return
+
+	await _save_broadcast_forward_choice(user_id, chat_id, message_id, audience_type)
+	await callback_query.answer()
+	try:
+		await callback_query.message.edit_text("Hide forward message?", reply_markup=_forward_choice_keyboard())
+	except Exception:
+		pass
+
+
+@bot.on_callback_query(filters.regex("^broadcast_forward_(yes|no)$"))
+async def broadcast_forward_choice_callback(client, callback_query):
+	if not await enforce_access(client, callback_query):
+		return
+
+	user = getattr(callback_query, "from_user", None)
+	if not user:
+		await callback_query.answer()
+		return
+
+	user_id = int(user.id)
+
+	if not await is_emperor(user_id):
+		await callback_query.answer("🚫 Emperor access required.", show_alert=True)
+		return
+
+	pending = await _get_broadcast_forward_choice(user_id)
+	if not pending:
+		await callback_query.answer("⚠️ Session expired. Please run /broadcast again.", show_alert=True)
+		return
+
+	audience_type = str(pending.get("broadcast_audience") or "")
+	chat_id = pending.get("broadcast_chat_id")
+	message_id = pending.get("broadcast_message_id")
+	if chat_id is None or message_id is None or not audience_type:
+		await _clear_broadcast_state(user_id)
+		await callback_query.answer("⚠️ Session expired. Please run /broadcast again.", show_alert=True)
+		return
+
+	hide_forward = callback_query.data.endswith("yes")
+
+	if audience_type == "broadcast_target":
+		await _save_broadcast_awaiting_target(user_id, int(chat_id), int(message_id), hide_forward)
+		await callback_query.answer()
+		try:
+			await callback_query.message.edit_text("🎯 Send the **user_id** or **@username** of the target user:")
+		except Exception:
+			pass
+		return
+
+	await _clear_broadcast_state(user_id)
+	await callback_query.answer()
 	try:
 		await callback_query.message.edit_text("⏳ Broadcast in progress…")
 	except Exception:
 		pass
 
-	await _run_broadcast(client, audience_type, reply_message, callback_query.message, user_id)
+	await _run_broadcast(
+		client,
+		audience_type,
+		int(chat_id),
+		int(message_id),
+		callback_query.message,
+		user_id,
+		hide_forward,
+	)
 
 
 @bot.on_callback_query(filters.regex("^broadcast_target$"))
@@ -277,12 +457,34 @@ async def broadcast_target_callback(client, callback_query):
 		await callback_query.answer("⚠️ Session expired. Please run /broadcast again.", show_alert=True)
 		return
 
-	# Transition state: now awaiting target user input
-	await _save_broadcast_awaiting_target(user_id, pending["broadcast_chat_id"], pending["broadcast_message_id"])
-	await callback_query.answer()
-
+	chat_id = pending["broadcast_chat_id"]
+	message_id = pending["broadcast_message_id"]
 	try:
-		await callback_query.message.edit_text("🎯 Send the **user_id** or **@username** of the target user:")
+		reply_message = await client.get_messages(chat_id, message_id)
+	except Exception as e:
+		logger.warning("Could not retrieve broadcast message: %s", e)
+		try:
+			await callback_query.message.edit_text("⚠️ Could not retrieve the original message. Please run /broadcast again.")
+		except Exception:
+			pass
+		return
+
+	is_channel_forward = _is_channel_forward(reply_message)
+	is_user_origin = _is_user_origin_message(reply_message)
+
+	if is_channel_forward or not is_user_origin:
+		await _save_broadcast_awaiting_target(user_id, chat_id, message_id, False)
+		await callback_query.answer()
+		try:
+			await callback_query.message.edit_text("🎯 Send the **user_id** or **@username** of the target user:")
+		except Exception:
+			pass
+		return
+
+	await _save_broadcast_forward_choice(user_id, chat_id, message_id, "broadcast_target")
+	await callback_query.answer()
+	try:
+		await callback_query.message.edit_text("Hide forward message?", reply_markup=_forward_choice_keyboard())
 	except Exception:
 		pass
 
@@ -307,6 +509,7 @@ async def broadcast_target_reply(client, message):
 	if not pending:
 		return  # Not in broadcast target flow — ignore
 
+	hide_forward = bool(pending.get("broadcast_hide_forward", False))
 	await _clear_broadcast_state(user_id)
 
 	raw_input = message.text.strip()
@@ -335,8 +538,6 @@ async def broadcast_target_reply(client, message):
 		await message.reply("⚠️ Could not retrieve the original message. Please run /broadcast again.")
 		return
 
-	text = reply_message.text or reply_message.caption or ""
-
 	async with BROADCAST_LOCK:
 		state = await get_broadcast_state()
 		if state.get("running"):
@@ -358,7 +559,14 @@ async def broadcast_target_reply(client, message):
 	result = {"success": 0, "failed": 0}
 	status_msg = await message.reply("⏳ Sending to targeted user…")
 	try:
-		result = await send_targeted_broadcast(client, target_id, text, state=broadcast_state)
+		result = await send_targeted_broadcast_from_message(
+			client,
+			target_id,
+			chat_id,
+			message_id,
+			hide_forward,
+			state=broadcast_state,
+		)
 
 		logger.info(
 			"Broadcast completed — audience: targeted | target_user_id: %d | success: %d | failed: %d",
