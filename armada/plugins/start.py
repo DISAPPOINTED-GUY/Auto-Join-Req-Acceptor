@@ -67,13 +67,12 @@ async def start_command(client, message):
             except Exception:
                 logger.warning("/start ping: notify_owner helper failed for user=%s channel=%s", user_id, channel_id, exc_info=True)
 
-            # Step 2: Remove pending join request after notify
-            try:
-                await remove_pending_user(channel_id, user_id)
-            except Exception:
-                logger.warning("/start ping: remove_pending_user failed for user=%s channel=%s", user_id, channel_id, exc_info=True)
+            # IMPORTANT:
+            # Do NOT remove user from pending here.
+            # Pending users represent join requests.
+            # Ping admin should NOT affect pending queue.
 
-            # Step 3: Cleanup / conversion
+            # Step 2: Cleanup / conversion
             try:
                 await add_user(user_id)
             except Exception:
