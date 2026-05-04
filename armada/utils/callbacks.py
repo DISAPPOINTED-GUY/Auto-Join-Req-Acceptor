@@ -91,11 +91,20 @@ async def _ensure_active_user(client, callback_query) -> bool:
     return await enforce_access(client, callback_query)
 
 
-async def _notify_owner_for_paused_ping(client, channel_id: int, target_user_id: int):
+async def _notify_owner_for_paused_ping(client, channel_id: int, target_user_id: int, force: bool = False):
     """Shared admin notification flow for paused ping. Preserves existing checks and behavior."""
     # Check 1: Is user still pending?
     pending = await get_pending_users(channel_id)
-    if int(target_user_id) not in [int(x) for x in (pending or [])]:
+    pending_ids = [int(x) for x in (pending or [])]
+    pending_has_user = int(target_user_id) in pending_ids
+    logger.warning(
+        "NOTIFY FLOW: user=%s channel=%s pending=%s force=%s",
+        target_user_id,
+        channel_id,
+        pending_has_user,
+        force,
+    )
+    if not pending_has_user and not force:
         logger.warning("[PAUSE_PING] user=%s channel=%s check=pending result=failed", target_user_id, channel_id)
         return
 
@@ -112,6 +121,7 @@ async def _notify_owner_for_paused_ping(client, channel_id: int, target_user_id:
     # Check 4: Does channel have a valid owner?
     owner_id = await resolve_owner_id(channel_id)
     if owner_id is None:
+        logger.error("NOTIFY OWNER RESOLUTION FAILED: user=%s channel=%s", target_user_id, channel_id)
         logger.warning("[PAUSE_PING] user=%s channel=%s check=owner_id result=missing result=missing_owner_blocked", target_user_id, channel_id)
         return
 
@@ -124,7 +134,8 @@ async def _notify_owner_for_paused_ping(client, channel_id: int, target_user_id:
 
     # Re-check pending status (state might have changed)
     pending_recheck = await get_pending_users(channel_id)
-    if int(target_user_id) not in [int(x) for x in (pending_recheck or [])]:
+    pending_recheck_ids = [int(x) for x in (pending_recheck or [])]
+    if int(target_user_id) not in pending_recheck_ids and not force:
         logger.warning("[PAUSE_PING] user=%s channel=%s stage=pre_flight check=pending result=user_no_longer_pending", target_user_id, channel_id)
         return
 
@@ -172,7 +183,9 @@ async def _notify_owner_for_paused_ping(client, channel_id: int, target_user_id:
 
     # Send admin notification
     try:
+        logger.warning("NOTIFY SENDING TO ADMIN=%s", owner_id)
         await client.send_message(owner_id, admin_text, reply_markup=keyboard, disable_web_page_preview=True)
+        logger.info("NOTIFY SENT TO ADMIN=%s", owner_id)
     except Exception as exc:
         logger.error("[PAUSE_PING] user=%s channel=%s stage=send action=notify_owner owner=%s result=send_failed exception=%s", target_user_id, channel_id, owner_id, exc, exc_info=True)
         return

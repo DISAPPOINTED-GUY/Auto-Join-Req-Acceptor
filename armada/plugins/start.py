@@ -60,7 +60,20 @@ async def start_command(client, message):
                 return
             user_id = int(user.id)
 
-            # Conversion: add to normal users, remove from messaged and pending
+            # Step 1: Notify admin first (force override to avoid pending-state race)
+            try:
+                from armada.utils.callbacks import _notify_owner_for_paused_ping
+                await _notify_owner_for_paused_ping(client, channel_id, user_id, force=True)
+            except Exception:
+                logger.warning("/start ping: notify_owner helper failed for user=%s channel=%s", user_id, channel_id, exc_info=True)
+
+            # Step 2: Remove pending join request after notify
+            try:
+                await remove_pending_user(channel_id, user_id)
+            except Exception:
+                logger.warning("/start ping: remove_pending_user failed for user=%s channel=%s", user_id, channel_id, exc_info=True)
+
+            # Step 3: Cleanup / conversion
             try:
                 await add_user(user_id)
             except Exception:
@@ -70,11 +83,6 @@ async def start_command(client, message):
                 await remove_messaged_user(user_id)
             except Exception:
                 logger.warning("/start ping: remove_messaged_user failed for %s", user_id, exc_info=True)
-
-            try:
-                await remove_pending_user(channel_id, user_id)
-            except Exception:
-                logger.warning("/start ping: remove_pending_user failed for user=%s channel=%s", user_id, channel_id, exc_info=True)
 
             try:
                 await clear_force_sub_prompt(user_id)
@@ -105,13 +113,6 @@ async def start_command(client, message):
                 await safe_send_message(client, user_id, "**📨 Admin has been notified✅. Please wait.**")
             except Exception:
                 logger.warning("/start ping: safe_send_message failed for %s", user_id, exc_info=True)
-
-            # Reuse existing paused-ping admin notification logic
-            try:
-                from armada.utils.callbacks import _notify_owner_for_paused_ping
-                await _notify_owner_for_paused_ping(client, channel_id, user_id)
-            except Exception:
-                logger.warning("/start ping: notify_owner helper failed for user=%s channel=%s", user_id, channel_id, exc_info=True)
 
         except Exception:
             logger.warning("/start ping: unexpected error", exc_info=True)
