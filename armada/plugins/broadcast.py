@@ -180,6 +180,13 @@ async def _run_broadcast(client, audience_type: str, reply_message, status_messa
 
 @bot.on_message(filters.command("broadcast"))
 async def broadcast_command(client, message):
+	logger.warning(
+		"COMMAND HIT: %s user=%s chat=%s",
+		getattr(message, "text", None),
+		getattr(getattr(message, "from_user", None), "id", None),
+		getattr(getattr(message, "chat", None), "id", None),
+	)
+	logger.warning("PARSED COMMAND: %s", getattr(message, "command", None))
 	if not await enforce_access(client, message):
 		return
 
@@ -376,6 +383,13 @@ async def broadcast_target_reply(client, message):
 @bot.on_message(filters.command("active_broadcast"))
 async def active_broadcast_command(client, message):
 	global LOCAL_BROADCAST_RUNNING
+	logger.warning(
+		"COMMAND HIT: %s user=%s chat=%s",
+		getattr(message, "text", None),
+		getattr(getattr(message, "from_user", None), "id", None),
+		getattr(getattr(message, "chat", None), "id", None),
+	)
+	logger.warning("PARSED COMMAND: %s", getattr(message, "command", None))
 	if not await enforce_access(client, message):
 		return
 
@@ -425,6 +439,13 @@ async def active_broadcast_command(client, message):
 @bot.on_message(filters.command("stop"))
 async def stop_broadcast_command(client, message):
 	global LOCAL_BROADCAST_RUNNING
+	logger.warning(
+		"COMMAND HIT: %s user=%s chat=%s",
+		getattr(message, "text", None),
+		getattr(getattr(message, "from_user", None), "id", None),
+		getattr(getattr(message, "chat", None), "id", None),
+	)
+	logger.warning("PARSED COMMAND: %s", getattr(message, "command", None))
 	if not await enforce_access(client, message):
 		return
 

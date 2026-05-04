@@ -1,4 +1,4 @@
-from armada.__init__ import bot, filters, InlineKeyboardMarkup, InlineKeyboardButton
+from armada.__init__ import bot, filters, InlineKeyboardMarkup, InlineKeyboardButton, logger
 from armada.utils.auth import is_emperor, verify_active_user
 from armada.utils.access_gate import enforce_access
 from armada.utils.stats_helper import get_user_stats
@@ -11,6 +11,13 @@ from armada.utils.ui_builder import build_stats_channel_keyboard
 # =========================
 @bot.on_message(filters.command("stats"))
 async def stats_command(client, message):
+    logger.warning(
+        "COMMAND HIT: %s user=%s chat=%s",
+        getattr(message, "text", None),
+        getattr(getattr(message, "from_user", None), "id", None),
+        getattr(getattr(message, "chat", None), "id", None),
+    )
+    logger.warning("PARSED COMMAND: %s", getattr(message, "command", None))
     if not await enforce_access(client, message):
         return
 
