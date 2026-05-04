@@ -230,8 +230,10 @@ async def _accept_pending_users(client, channel_id: int, pending_users: list[int
 			logger.warning(f"[PAUSE_QUEUE] user={user_id} channel={channel_id} action=approve result=failed")
 		finally:
 			if processed:
+				logger.warning("PENDING REMOVE CALLED: user=%s channel=%s source=control.py", user_id, channel_id)
 				await remove_pending_user(channel_id, int(user_id))
 			else:
+				logger.warning("PENDING REMOVE CALLED: user=%s channel=%s source=control.py", user_id, channel_id)
 				await remove_pending_user(channel_id, int(user_id))
 
 	remaining_users = await get_pending_users(channel_id)
@@ -257,6 +259,7 @@ async def _process_accept_queue(client, channel_id: int, requested: int | None =
 			failed += 1
 			logger.warning("[PAUSE_QUEUE] user=%s channel=%s action=approve result=failed", user_id, channel_id)
 		finally:
+			logger.warning("PENDING REMOVE CALLED: user=%s channel=%s source=control.py", user_id, channel_id)
 			await remove_pending_user(channel_id, int(user_id))
 
 	updated_queue = await get_pending_users(channel_id)

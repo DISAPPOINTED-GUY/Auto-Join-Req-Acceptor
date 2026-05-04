@@ -3,7 +3,7 @@ from armada.utils.auth import is_active_user, is_emperor
 from armada.utils.access_gate import enforce_access
 from armada.utils.force_sub import check_force_sub, clear_force_sub_prompt, get_unjoined_channels, get_invite_links
 from armada.utils.stats_helper import get_global_stats, get_user_stats
-from armada.database.pending_paused import update_last_ping_time, get_pending_users, remove_pending_user, get_channel_notifications, set_channel_notifications as set_paused_notifications, can_ping_again
+from armada.database.pending_paused import update_last_ping_time, get_pending_users, get_channel_notifications, set_channel_notifications as set_paused_notifications, can_ping_again
 from armada.database.channels import get_channel, increment_channel_accept_count
 from armada.database.active_users import increment_accept, get_user_notifications_enabled, set_user_notifications_enabled
 from armada.database.system import increment_total_accepted
@@ -587,7 +587,6 @@ async def paused_admin_accept_callback(client, callback_query):
             await increment_accept(owner_id, channel_id)
         channel_total = await increment_channel_accept_count(channel_id)
         await increment_total_accepted()
-        await remove_pending_user(channel_id, target_user_id)
         await check_and_log_milestone(client, owner_id, channel_id, accepted_count=channel_total)
     except Exception:
         logger.warning("[PAUSE_ADMIN_ACCEPT] db_update_failed", exc_info=True)
