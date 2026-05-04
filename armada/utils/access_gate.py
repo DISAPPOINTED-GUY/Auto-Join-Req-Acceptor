@@ -44,14 +44,7 @@ async def enforce_access(client, update) -> bool:
 			await clear_force_sub_prompt(user_id)
 			return True
 
-		logger.warning(
-			"ACCESS BLOCKED: user=%s active=%s force_sub_required=True",
-			user_id,
-			is_active,
-		)
-		prompt_sent = await send_force_sub_prompt(client, update)
-		if not prompt_sent:
-			await send_force_sub_prompt(client, update)
+		await send_force_sub_prompt(client, update)
 		return False
 	except Exception as exc:
 		logger.warning("enforce_access failed: %s", exc)

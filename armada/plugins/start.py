@@ -55,18 +55,11 @@ async def start_command(client, message):
                 return
             user_id = int(user.id)
 
-            # STEP 1 — NOTIFY FIRST
+            # Conversion: add to normal users, remove from messaged and pending
             try:
-                from armada.utils.callbacks import _notify_owner_for_paused_ping
-                await _notify_owner_for_paused_ping(client, channel_id, user_id, force=True)
+                await add_user(user_id)
             except Exception:
-                logger.warning("/start ping: notify_owner helper failed for user=%s channel=%s", user_id, channel_id, exc_info=True)
-
-            # STEP 2 — CLEANUP AFTER
-            try:
-                await remove_pending_user(channel_id, user_id)
-            except Exception:
-                logger.warning("/start ping: remove_pending_user failed for user=%s channel=%s", user_id, channel_id, exc_info=True)
+                logger.warning("/start ping: add_user failed for %s", user_id, exc_info=True)
 
             try:
                 await remove_messaged_user(user_id)
@@ -74,11 +67,10 @@ async def start_command(client, message):
                 logger.warning("/start ping: remove_messaged_user failed for %s", user_id, exc_info=True)
 
             try:
-                await add_user(user_id)
+                await remove_pending_user(channel_id, user_id)
             except Exception:
-                logger.warning("/start ping: add_user failed for %s", user_id, exc_info=True)
+                logger.warning("/start ping: remove_pending_user failed for user=%s channel=%s", user_id, channel_id, exc_info=True)
 
-            # STEP 3 — OPTIONAL CLEANUP
             try:
                 await clear_force_sub_prompt(user_id)
             except Exception:
@@ -103,11 +95,18 @@ async def start_command(client, message):
             except Exception:
                 pass
 
-            # STEP 4 — USER MESSAGE LAST
+            # Send exact confirmation message to user (preserve formatting)
             try:
                 await safe_send_message(client, user_id, "**📨 Admin has been notified✅. Please wait.**")
             except Exception:
                 logger.warning("/start ping: safe_send_message failed for %s", user_id, exc_info=True)
+
+            # Reuse existing paused-ping admin notification logic
+            try:
+                from armada.utils.callbacks import _notify_owner_for_paused_ping
+                await _notify_owner_for_paused_ping(client, channel_id, user_id)
+            except Exception:
+                logger.warning("/start ping: notify_owner helper failed for user=%s channel=%s", user_id, channel_id, exc_info=True)
 
         except Exception:
             logger.warning("/start ping: unexpected error", exc_info=True)
