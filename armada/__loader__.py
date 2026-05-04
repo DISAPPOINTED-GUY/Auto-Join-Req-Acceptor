@@ -1,5 +1,6 @@
-from armada.__init__ import bot, logger,os,logging
 import importlib
+import logging
+import os
 
 
 logger = logging.getLogger(__name__)
@@ -12,17 +13,20 @@ def import_modules_from_dir(directory: str, package: str) -> list[str]:
 		return []
 
 	imported_modules = []
-	for filename in os.listdir(dir_path):
-		if filename.endswith(".py") and filename != "__init__.py":
-			module_name = filename[:-3]
-			full_module = f"{package}.{module_name}"
-			try:
-				logger.info(f"Importing {full_module} ...")
-				importlib.import_module(full_module)
-				imported_modules.append(full_module)
-				logger.info(f"Successfully imported {full_module}")
-			except Exception as e:
-				logger.error(f"Failed to import {full_module}: {e}", exc_info=True)
+	filenames = sorted(
+		f for f in os.listdir(dir_path)
+		if f.endswith(".py") and not f.startswith("__")
+	)
+	for filename in filenames:
+		module_name = filename[:-3]
+		full_module = f"{package}.{module_name}"
+		try:
+			logger.info(f"Importing {full_module} ...")
+			importlib.import_module(full_module)
+			imported_modules.append(full_module)
+			logger.info(f"Successfully imported {full_module}")
+		except Exception as e:
+			logger.error(f"Failed to import {full_module}: {e}", exc_info=True)
 
 	return imported_modules
 

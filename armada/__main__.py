@@ -1,15 +1,18 @@
-import time
+import sys
 
 from armada.__init__ import bot, logger
 from armada.__loader__ import load_modules
 
 imported_modules = load_modules()
-logger.info(f"All plugins, resources, and utils have been imported successfully. Imported plugins: {imported_modules}")
+logger.info(
+	"All plugins loaded successfully. Modules: %s",
+	imported_modules,
+)
 
-
-if __name__ == "__main__":
-	logger.info("Starting bot.run()")
+logger.info("Starting bot...")
+try:
 	bot.run()
-	logger.warning("bot.run() returned unexpectedly; entering keep-alive loop")
-	while True:
-		time.sleep(60)
+	logger.warning("bot.run() returned — bot has stopped.")
+except Exception as e:
+	logger.critical("Bot failed to start or crashed: %s", e, exc_info=True)
+	sys.exit(1)

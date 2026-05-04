@@ -287,13 +287,11 @@ async def _notifications_enabled_for_user(client, user_id: int) -> bool:
 
 @bot.on_message(filters.command("notifications"))
 async def notifications_command(client, message):
-	logger.warning(
-		"COMMAND HIT: %s user=%s chat=%s",
-		getattr(message, "text", None),
+	logger.info(
+		"[CMD] /notifications user=%s chat=%s",
 		getattr(getattr(message, "from_user", None), "id", None),
 		getattr(getattr(message, "chat", None), "id", None),
 	)
-	logger.warning("PARSED COMMAND: %s", getattr(message, "command", None))
 	if not await enforce_access(client, message):
 		return
 
@@ -456,13 +454,11 @@ async def accept_count_message(client, message):
 
 @bot.on_message(filters.command("pause"))
 async def pause_command(client, message):
-	logger.warning(
-		"COMMAND HIT: %s user=%s chat=%s",
-		getattr(message, "text", None),
+	logger.info(
+		"[CMD] /pause user=%s chat=%s",
 		getattr(getattr(message, "from_user", None), "id", None),
 		getattr(getattr(message, "chat", None), "id", None),
 	)
-	logger.warning("PARSED COMMAND: %s", getattr(message, "command", None))
 	if not await enforce_access(client, message):
 		return
 
@@ -492,13 +488,11 @@ async def pause_command(client, message):
 
 @bot.on_message(filters.command("resume"))
 async def resume_command(client, message):
-	logger.warning(
-		"COMMAND HIT: %s user=%s chat=%s",
-		getattr(message, "text", None),
+	logger.info(
+		"[CMD] /resume user=%s chat=%s",
 		getattr(getattr(message, "from_user", None), "id", None),
 		getattr(getattr(message, "chat", None), "id", None),
 	)
-	logger.warning("PARSED COMMAND: %s", getattr(message, "command", None))
 	if not await enforce_access(client, message):
 		return
 
@@ -528,13 +522,11 @@ async def resume_command(client, message):
 
 @bot.on_message(filters.command("acceptall"))
 async def acceptall_command(client, message):
-	logger.warning(
-		"COMMAND HIT: %s user=%s chat=%s",
-		getattr(message, "text", None),
+	logger.info(
+		"[CMD] /acceptall user=%s chat=%s",
 		getattr(getattr(message, "from_user", None), "id", None),
 		getattr(getattr(message, "chat", None), "id", None),
 	)
-	logger.warning("PARSED COMMAND: %s", getattr(message, "command", None))
 	if not await enforce_access(client, message):
 		return
 
@@ -572,13 +564,11 @@ async def acceptall_command(client, message):
 
 @bot.on_message(filters.command("accept"))
 async def accept_command(client, message):
-	logger.warning(
-		"COMMAND HIT: %s user=%s chat=%s",
-		getattr(message, "text", None),
+	logger.info(
+		"[CMD] /accept user=%s chat=%s",
 		getattr(getattr(message, "from_user", None), "id", None),
 		getattr(getattr(message, "chat", None), "id", None),
 	)
-	logger.warning("PARSED COMMAND: %s", getattr(message, "command", None))
 	if not await enforce_access(client, message):
 		return
 
@@ -631,12 +621,3 @@ async def accept_command(client, message):
 	
 	logger.info("[CONTROL] user=%s channel=%s action=accept result=success count=%s failed=%s remaining=%s limit=%s", user_id, channel_id, accepted, failed, remaining, limit)
 	await message.reply(f"✅ Accepted: {accepted} users\n⚠️ Skipped: {failed} users\n📦 Remaining: {remaining}")
-
-
-@bot.on_message(filters.text)
-async def debug_all_messages(client, message):
-	logger.warning(
-		"MESSAGE SEEN: text=%s user=%s",
-		getattr(message, "text", None),
-		getattr(getattr(message, "from_user", None), "id", None),
-	)

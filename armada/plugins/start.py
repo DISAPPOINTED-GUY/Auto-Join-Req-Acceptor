@@ -22,13 +22,11 @@ def _build_start_markup():
 
 @bot.on_message(filters.command("start"))
 async def start_command(client, message):
-    logger.warning(
-        "COMMAND HIT: %s user=%s chat=%s",
-        getattr(message, "text", None),
+    logger.info(
+        "[CMD] /start user=%s chat=%s",
         getattr(getattr(message, "from_user", None), "id", None),
         getattr(getattr(message, "chat", None), "id", None),
     )
-    logger.warning("PARSED COMMAND: %s", getattr(message, "command", None))
     if not await enforce_access(client, message):
         return
 
