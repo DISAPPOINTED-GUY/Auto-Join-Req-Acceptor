@@ -52,32 +52,7 @@ async def send_broadcast(client, users: Iterable[Any], message, state=None) -> d
 			continue
 
 		try:
-			# Detect message source: bot vs user
-			is_bot_message = False
-			if hasattr(message, "from_user") and message.from_user:
-				is_bot_message = bool(getattr(message.from_user, "is_bot", False))
-			elif hasattr(message, "sender_chat") and message.sender_chat:
-				is_bot_message = True
-
-			# Forward (shows source) for bot messages, copy (hides source) for user messages
-			if is_bot_message and hasattr(message, "chat") and hasattr(message, "id"):
-				await client.forward_messages(
-					chat_id=user_id,
-					from_chat_id=message.chat.id,
-					message_ids=message.id
-				)
-			elif hasattr(message, "chat") and hasattr(message, "id"):
-				await client.copy_message(
-					chat_id=user_id,
-					from_chat_id=message.chat.id,
-					message_id=message.id
-				)
-			else:
-				# Fallback: text-only (backward compatibility)
-				await client.send_message(
-					user_id,
-					getattr(message, "text", None) or getattr(message, "caption", "")
-				)
+			await client.send_message(user_id, message)
 			success += 1
 			if isinstance(state, dict):
 				state["success"] = success
@@ -87,30 +62,7 @@ async def send_broadcast(client, users: Iterable[Any], message, state=None) -> d
 			wait_for = int(getattr(e, "value", 1) or 1)
 			await asyncio.sleep(wait_for)
 			try:
-				# Retry with same logic
-				is_bot_message = False
-				if hasattr(message, "from_user") and message.from_user:
-					is_bot_message = bool(getattr(message.from_user, "is_bot", False))
-				elif hasattr(message, "sender_chat") and message.sender_chat:
-					is_bot_message = True
-
-				if is_bot_message and hasattr(message, "chat") and hasattr(message, "id"):
-					await client.forward_messages(
-						chat_id=user_id,
-						from_chat_id=message.chat.id,
-						message_ids=message.id
-					)
-				elif hasattr(message, "chat") and hasattr(message, "id"):
-					await client.copy_message(
-						chat_id=user_id,
-						from_chat_id=message.chat.id,
-						message_id=message.id
-					)
-				else:
-					await client.send_message(
-						user_id,
-						getattr(message, "text", None) or getattr(message, "caption", "")
-					)
+				await client.send_message(user_id, message)
 				success += 1
 				if isinstance(state, dict):
 					state["success"] = success
@@ -201,3 +153,4 @@ async def stop_broadcast(state: Any) -> bool:
 		return True
 
 	return False
+
