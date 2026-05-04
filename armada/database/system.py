@@ -31,6 +31,15 @@ async def increment_total_accepted() -> None:
 	)
 
 
+async def increment_total_accepted_by(count: int) -> None:
+	await init_system()
+	await system_collection.update_one(
+		{"_id": SYSTEM_DOC_ID},
+		{"$inc": {"total_accepted": int(count)}},
+		upsert=False,
+	)
+
+
 async def increment_total_users() -> None:
 	await init_system()
 	await system_collection.update_one(

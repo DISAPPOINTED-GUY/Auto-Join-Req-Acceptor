@@ -1,6 +1,7 @@
 from armada.__init__ import InlineKeyboardButton, InlineKeyboardMarkup, async_user_state_collection, bot, filters, logger
 from armada.database.active_users import set_status as set_channel_status, get_user_notifications_enabled
 from armada.database.pending_paused import clear_channel as clear_pending_channel, get_channel_notifications, get_pending_users, remove_pending_user
+from armada.database.system import increment_total_accepted_by
 from armada.database.user_channels import get_user_channels as get_user_channels_data
 from armada.utils.access_gate import enforce_access
 from armada.utils.channel_utils import can_control_channel, cache_channel_title_if_missing, get_channel_name, resolve_channel
@@ -239,6 +240,8 @@ async def _accept_pending_users(client, channel_id: int, pending_users: list[int
 	remaining_users = await get_pending_users(channel_id)
 	if not remaining_users:
 		await clear_pending_channel(channel_id)
+	if accepted > 0:
+		await increment_total_accepted_by(accepted)
 
 	return accepted
 
@@ -266,6 +269,8 @@ async def _process_accept_queue(client, channel_id: int, requested: int | None =
 	remaining = len(updated_queue)
 	if remaining == 0:
 		await clear_pending_channel(channel_id)
+	if accepted > 0:
+		await increment_total_accepted_by(accepted)
 
 	return accepted, failed, remaining
 
