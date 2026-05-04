@@ -289,7 +289,7 @@ async def broadcast_target_callback(client, callback_query):
 
 # ── Targeted-user reply handler ───────────────────────────────────────────────
 
-@bot.on_message(filters.private & filters.text & ~filters.command(["broadcast", "active_broadcast", "stop"]))
+@bot.on_message(filters.private & filters.text & ~filters.regex(r"^/"))
 async def broadcast_target_reply(client, message):
 	if not await enforce_access(client, message):
 		return
