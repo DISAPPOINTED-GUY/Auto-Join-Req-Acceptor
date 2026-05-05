@@ -147,7 +147,7 @@ def format_global_stats(data) -> str:
 			f"**🔥 Active Users: {active_users:,}**",
             "",
 			f"**✉️ Messaged Users: {total_messaged_users:,}**",
-			f"**📩 Pending  Users(Messaged): {total_pending_messaged_users:,}**",
+			f"**📩 Pending Users(Messaged): {total_pending_messaged_users:,}**",
 			f"**📈 Conversion Rate: {_format_float(conversion_rate * 100)}%**",
 
 			"",
