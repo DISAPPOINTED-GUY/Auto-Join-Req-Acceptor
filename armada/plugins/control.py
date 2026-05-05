@@ -385,14 +385,14 @@ async def control_channel_callback(client, callback_query):
 
 		accepted, failed, remaining = await _process_accept_queue(client, channel_id, requested=None)
 		if accepted == 0:
-			await _safe_update_message(client, updated_message, "No pending users.")
+			await _safe_update_message(client, updated_message, "**No pending join requests.❗**")
 			await callback_query.answer()
 			return
 
 		await _safe_update_message(
 			client,
 			updated_message,
-			f"✅ Accepted {accepted} users\n⚠️ Skipped {failed} users\n📢 {channel_name}",
+			f"\n**📢 {channel_name}\n✅ Accepted {accepted} users\n⚠️ Skipped {failed} users**",
 		)
 		await callback_query.answer()
 		return
@@ -437,7 +437,7 @@ async def control_channel_callback(client, callback_query):
 		await _safe_update_message(
 			client,
 			callback_query.message,
-			f" **📢 {channel_name} ** \n\n``▶ Channel Resumed``\n\n ** __Join requests from NOW will be accepted automatically.✅__**",
+			f" **📢 {channel_name} ** \n\n**▶ Channel Resumed**\n\n ** __Join requests from NOW will be accepted automatically.✅__**",
 			reply_markup=close_kb,
 		)
 		await callback_query.answer()

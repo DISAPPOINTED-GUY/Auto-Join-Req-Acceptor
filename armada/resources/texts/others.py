@@ -18,13 +18,12 @@ BOT_ADMIN_REQUIRED_TEXT = (
 HELP_MAIN_TEXT = "📘 **Help Menu**\n\nChoose a section:"
 HELP_BASIC_TEXT = (
     "📘 BASIC USAGE\n\n"
-    "To activate the system:\n\n"
-    "→ Add this bot to your channel/group\n"
-    "→ Make it admin (invite users permission)\n"
-    "→ Complete verification\n\n"
+    "**To activate the system:**\n\n"
+    "__→ Add this bot to your channel/group__\n"
+    "**→ Make it admin (invite users permission)**\n"
     "After that:\n\n"
-    "✔ Join requests will be auto accepted\n\n"
-    "⚠️ Check advanced options for more control"
+    "__✔ Join requests will be auto accepted__\n\n"
+    "**⚠️ Check advanced options for more control**"
 )
 HELP_ADVANCED_TEXT = (
     "⚙️ **Advanced Controls**\n\n"
@@ -35,23 +34,23 @@ HELP_ADVANCED_TEXT = (
     "→ View your channel and system stats\n\n"
     
     "`/acceptall <Select Channel>`\n"
-    "→ Accept all pending join requests\n\n"
+    "**→ Accept all pending join requests**\n\n"
     
     "`/accept <Select Channel>`\n"
-    "→ Accept limited requests (example: /accept -1001234567 10)\n\n"
+    "**→ Accept limited requests based on your need **\n\n"
     
     "`/pause <Select Channel>`\n"
-    "→ Stop auto-accept for specific channel\n\n"
+    "**→ Stop auto-accept for specific channel**\n\n"
     
     "`/resume <Select Channel>`\n"
-    "→ Resume auto-accept system\n\n"
+    "**→ Resume auto-accept system**\n\n"
     
     "👑 **Emperor Controls**\n\n"
     "`/broadcast`\n"
-    "→ Send message to all users\n\n"
+    "**→ Send message to all users**\n\n"
     
     "`/stop`\n"
-    "→ Stop ongoing broadcast\n"
+    "**→ Stop ongoing broadcast\n**"
 )
 HELP_OTHERS_TEXT = "📦 **Other Information**\n\nChoose an option:"
 HELP_CONTRIBUTORS_TEXT = (
