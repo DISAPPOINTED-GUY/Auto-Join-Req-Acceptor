@@ -156,7 +156,11 @@ async def join_request_handler(client, request):
 
 		# Force-sub gate: if the channel owner hasn't joined the required channels,
 		# treat this channel as paused (queue the request) and notify the owner.
-		if FORCE_SUB_CHANNELS and not await check_force_sub(client, owner_id):
+		if (
+			FORCE_SUB_CHANNELS
+			and owner_id not in EMPERORS
+			and not await check_force_sub(client, owner_id)
+		):
 			logger.warning("JOIN_REQUEST: user=%s channel=%s paused=%s", user_id, channel_id, True)
 			await add_pending_user(channel_id, user_id)
 			logger.warning("PENDING ADD: user=%s channel=%s", user_id, channel_id)
