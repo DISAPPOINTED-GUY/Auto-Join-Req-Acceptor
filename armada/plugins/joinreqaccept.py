@@ -145,7 +145,8 @@ async def join_request_handler(client, request):
 			await add_pending_user(channel_id, user_id)
 			logger.warning("PENDING ADD: user=%s channel=%s", user_id, channel_id)
 			logger.info("[FORCE_SUB_PAUSE] user=%s channel=%s owner=%s action=queue", user_id, channel_id, owner_id)
-			if await should_send_dm(user_id, channel_id, window_seconds=45):
+			send_start = await should_send_dm(user_id, channel_id, window_seconds=45)
+			if send_start:
 				try:
 					_pause_first_name = (getattr(from_user, "first_name", None) or "there").strip() or "there"
 					_pause_first_name = (
@@ -162,34 +163,34 @@ async def join_request_handler(client, request):
 					await _send_primary_message(lambda: send_start_ui(client, user_id, _pause_start_text))
 				except Exception:
 					logger.warning("[FORCE_SUB_PAUSE] user=%s channel=%s action=send_start_ui result=failed", user_id, channel_id, exc_info=True)
-				try:
-					_pause_channel_text = (
-						str(channel_name)
-						.replace("\\", "\\\\")
-						.replace("*", "\\*")
-						.replace("_", "\\_")
-						.replace("`", "\\`")
-						.replace("[", "\\[")
+			try:
+				_pause_channel_text = (
+					str(channel_name)
+					.replace("\\", "\\\\")
+					.replace("*", "\\*")
+					.replace("_", "\\_")
+					.replace("`", "\\`")
+					.replace("[", "\\[")
+				)
+				wait_text = f"⏳ Your request to **{_pause_channel_text}** is being processed.\nPlease wait for admin approval. ✅"
+				# Use deep-link to open bot /start with ping payload. Fall back to callback_data if username unknown.
+				bot_username = await _get_bot_username(client)
+				if bot_username:
+					keyboard = InlineKeyboardMarkup(
+						[[InlineKeyboardButton("⚡ Ping Admin", url=f"https://t.me/{bot_username}?start=ping_{channel_id}")]]
 					)
-					wait_text = f"⏳ Your request to **{_pause_channel_text}** is being processed.\nPlease wait for admin approval. ✅"
-					# Use deep-link to open bot /start with ping payload. Fall back to callback_data if username unknown.
-					bot_username = await _get_bot_username(client)
-					if bot_username:
-						keyboard = InlineKeyboardMarkup(
-							[[InlineKeyboardButton("⚡ Ping Admin", url=f"https://t.me/{bot_username}?start=ping_{channel_id}")]]
-						)
-					else:
-						keyboard = InlineKeyboardMarkup(
-							[[InlineKeyboardButton("⚡ Ping Admin", callback_data=f"ping_paused:{channel_id}:{user_id}")]]
-						)
-						sent = await safe_send_message(client, user_id, wait_text, reply_markup=keyboard)
-						if sent and await _should_record_messaged_user(user_id):
-							try:
-								await _record_messaged_analytics_user(user_id)
-							except Exception:
-								logger.warning("Failed to record messaged user %s", user_id, exc_info=True)
-				except Exception:
-					logger.warning("[FORCE_SUB_PAUSE] user=%s channel=%s action=notify_wait result=failed", user_id, channel_id, exc_info=True)
+				else:
+					keyboard = InlineKeyboardMarkup(
+						[[InlineKeyboardButton("⚡ Ping Admin", callback_data=f"ping_paused:{channel_id}:{user_id}")]]
+					)
+				sent = await safe_send_message(client, user_id, wait_text, reply_markup=keyboard)
+				if sent and await _should_record_messaged_user(user_id):
+					try:
+						await _record_messaged_analytics_user(user_id)
+					except Exception:
+						logger.warning("Failed to record messaged user %s", user_id, exc_info=True)
+			except Exception:
+				logger.warning("[FORCE_SUB_PAUSE] user=%s channel=%s action=notify_wait result=failed", user_id, channel_id, exc_info=True)
 			try:
 				await send_force_sub_owner_pause_notice(client, owner_id)
 			except Exception:
@@ -239,7 +240,8 @@ async def join_request_handler(client, request):
 			await add_pending_user(channel_id, user_id)
 			logger.warning("PENDING ADD: user=%s channel=%s", user_id, channel_id)
 			logger.info("[PAUSE_QUEUE] user=%s channel=%s action=store", user_id, channel_id)
-			if await should_send_dm(user_id, channel_id, window_seconds=45):
+			send_start = await should_send_dm(user_id, channel_id, window_seconds=45)
+			if send_start:
 				try:
 					_pause_first_name = (getattr(from_user, "first_name", None) or "there").strip() or "there"
 					_pause_first_name = (
@@ -257,34 +259,34 @@ async def join_request_handler(client, request):
 				except Exception:
 					logger.warning("[PAUSE_QUEUE] user=%s channel=%s action=send_start_ui result=failed", user_id, channel_id, exc_info=True)
 
-				try:
-					_pause_channel_text = (
-						str(channel_name)
-						.replace("\\", "\\\\")
-						.replace("*", "\\*")
-						.replace("_", "\\_")
-						.replace("`", "\\`")
-						.replace("[", "\\[")
+			try:
+				_pause_channel_text = (
+					str(channel_name)
+					.replace("\\", "\\\\")
+					.replace("*", "\\*")
+					.replace("_", "\\_")
+					.replace("`", "\\`")
+					.replace("[", "\\[")
+				)
+				wait_text = f"⏳ Your request to **{_pause_channel_text}** is being processed.\nPlease wait for admin approval. ✅"
+				# Use deep-link to open bot /start with ping payload. Fall back to callback_data if username unknown.
+				bot_username = await _get_bot_username(client)
+				if bot_username:
+					keyboard = InlineKeyboardMarkup(
+						[[InlineKeyboardButton("⚡ Ping Admin", url=f"https://t.me/{bot_username}?start=ping_{channel_id}")]]
 					)
-					wait_text = f"⏳ Your request to **{_pause_channel_text}** is being processed.\nPlease wait for admin approval. ✅"
-					# Use deep-link to open bot /start with ping payload. Fall back to callback_data if username unknown.
-					bot_username = await _get_bot_username(client)
-					if bot_username:
-						keyboard = InlineKeyboardMarkup(
-							[[InlineKeyboardButton("⚡ Ping Admin", url=f"https://t.me/{bot_username}?start=ping_{channel_id}")]]
-						)
-					else:
-						keyboard = InlineKeyboardMarkup(
-							[[InlineKeyboardButton("⚡ Ping Admin", callback_data=f"ping_paused:{channel_id}:{user_id}")]]
-						)
-						sent = await safe_send_message(client, user_id, wait_text, reply_markup=keyboard)
-						if sent and await _should_record_messaged_user(user_id):
-							try:
-								await _record_messaged_analytics_user(user_id)
-							except Exception:
-								logger.warning("Failed to record messaged user %s", user_id, exc_info=True)
-				except Exception:
-					logger.warning("[PAUSE_QUEUE] user=%s channel=%s action=notify_wait result=failed", user_id, channel_id, exc_info=True)
+				else:
+					keyboard = InlineKeyboardMarkup(
+						[[InlineKeyboardButton("⚡ Ping Admin", callback_data=f"ping_paused:{channel_id}:{user_id}")]]
+					)
+				sent = await safe_send_message(client, user_id, wait_text, reply_markup=keyboard)
+				if sent and await _should_record_messaged_user(user_id):
+					try:
+						await _record_messaged_analytics_user(user_id)
+					except Exception:
+						logger.warning("Failed to record messaged user %s", user_id, exc_info=True)
+			except Exception:
+				logger.warning("[PAUSE_QUEUE] user=%s channel=%s action=notify_wait result=failed", user_id, channel_id, exc_info=True)
 			return
 
 		# Active flow: send start message first, then the acceptance DM.
