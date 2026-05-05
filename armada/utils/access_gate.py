@@ -1,5 +1,4 @@
 from armada.__init__ import EMPERORS, logger, users_collection
-from armada.database.messaged_users import is_messaged_user, remove_messaged_user
 from armada.database.users import add_user
 from armada.utils.auth import is_active_user
 from armada.utils.force_sub import check_force_sub, clear_force_sub_prompt, send_force_sub_prompt
@@ -29,12 +28,7 @@ async def enforce_access(client, update) -> bool:
 		user_exists = bool(user_doc)
 		is_active = await is_active_user(user_id)
 
-		if user_exists and await is_messaged_user(user_id):
-			await remove_messaged_user(user_id)
-
 		if not user_exists:
-			if await is_messaged_user(user_id):
-				await remove_messaged_user(user_id)
 			await add_user(user_id)
 
 		if not is_active:

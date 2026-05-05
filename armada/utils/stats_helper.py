@@ -1,8 +1,9 @@
 from datetime import datetime, timezone
 
-from armada.__init__ import EMPERORS , active_users_collection , users_collection
+from armada.__init__ import EMPERORS, active_users_collection, pending_paused_collection, users_collection
 from armada.database.channels import channels_collection
 from armada.database.messaged_users import get_total_messaged_users
+from armada.database.pending_messaged_users import get_total_pending_messaged_users
 from armada.database.system import get_stats 
 from armada.database.user_channels import get_user_channels
 
@@ -24,6 +25,14 @@ async def get_user_stats(user_id: int) -> dict:
 
 async def get_active_users_count() -> int:
 	return await active_users_collection.count_documents({})
+
+
+async def _get_pending_users_count() -> int:
+	try:
+		docs = await pending_paused_collection.find({}, {"_id": 0, "user_ids": 1}).to_list(length=None)
+		return sum(len(doc.get("user_ids") or []) for doc in docs)
+	except Exception:
+		return 0
 
 
 async def _get_channel_type_counts() -> tuple[int, int]:
@@ -59,17 +68,21 @@ async def get_global_stats() -> dict:
 		uptime_seconds = max(0, uptime_seconds)
 
 	total_users = await users_collection.count_documents({})
-	total_pending_messaged = await get_total_messaged_users()
+	total_messaged_users = await get_total_messaged_users()
+	total_pending_messaged_users = await get_total_pending_messaged_users()
+	total_pending_users = await _get_pending_users_count()
 	total_active_users = await get_active_users_count()
 	total_emperors = len({int(user_id) for user_id in EMPERORS})
 	normal_users = total_users - total_active_users
 	conversion_rate = 0.0
-	if total_users + total_pending_messaged > 0:
-		conversion_rate = total_users / float(total_users + total_pending_messaged)
+	if total_users + total_messaged_users > 0:
+		conversion_rate = total_users / float(total_users + total_messaged_users)
 
 	return {
 		"total_users": int(total_users),
-		"total_pending_messaged": int(total_pending_messaged),
+		"total_messaged_users": int(total_messaged_users),
+		"total_pending_messaged_users": int(total_pending_messaged_users),
+		"total_pending_users": int(total_pending_users),
 		"total_active_users": int(total_active_users),
 		"total_emperors": int(total_emperors),
 		"normal_users": int(normal_users),

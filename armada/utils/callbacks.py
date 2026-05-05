@@ -7,7 +7,6 @@ from armada.database.pending_paused import update_last_ping_time, get_pending_us
 from armada.database.channels import get_channel, increment_channel_accept_count
 from armada.database.active_users import increment_accept, get_user_notifications_enabled, set_user_notifications_enabled
 from armada.database.system import increment_total_accepted
-from armada.database.messaged_users import add_messaged_user, remove_messaged_user
 from armada.database.users import add_user
 from armada.utils.channel_logger import check_and_log_milestone
 from armada.utils.formatters import format_global_stats, format_user_stats, format_single_channel_stats
@@ -85,12 +84,7 @@ async def _safe_delete_message(callback_query):
 
 
 async def _safe_send_message(client, user_id: int, text: str):
-    sent = await safe_send_message(client, user_id, text)
-    if sent:
-        try:
-            await add_messaged_user(int(user_id))
-        except Exception:
-            logger.warning("Failed to record messaged user %s", user_id, exc_info=True)
+    await safe_send_message(client, user_id, text)
 
 async def _ensure_active_user(client, callback_query) -> bool:
     return await enforce_access(client, callback_query)
@@ -233,7 +227,7 @@ async def verify_force_sub_callback(client, callback_query):
             "✅ **You're all set!**\n\n"
             "🎉 You can now use the bot freely.\n\n"
             "⚠️ **Note:** You'll need to re-verify if you leave any of the required channels.\n\n"
-            "👉 Press /start to explore",
+            "👉 Press /help to explore commands",
         )
         await callback_query.answer("Verified ✅")
         return
@@ -254,7 +248,7 @@ async def verify_force_sub_callback(client, callback_query):
             "✅ **You're all set!**\n\n"
             "🎉 You can now use the bot freely.\n\n"
             "⚠️ **Note:** You'll need to re-verify if you leave any of the required channels.\n\n"
-            "👉 Press /start to explore",
+            "👉 Press /help to explore commands",
         )
         await callback_query.answer("Verified ✅")
         return
@@ -519,7 +513,6 @@ async def paused_ping_user_callback(client, callback_query):
         # PART 3: User conversion — always, before any condition
         try:
             await add_user(user_id)
-            await remove_messaged_user(user_id)
         except Exception:
             logger.warning("[PAUSE_PING] user=%s channel=%s action=convert_normal_user failed", user_id, channel_id, exc_info=True)
 
@@ -582,12 +575,7 @@ async def paused_admin_accept_callback(client, callback_query):
         else:
             name = "Channel"
 
-        sent = await safe_send_message(client, target_user_id, f"**🎉 You've been accepted into {name}**")
-        if sent:
-            try:
-                await add_messaged_user(int(target_user_id))
-            except Exception:
-                logger.warning("Failed to record messaged user %s", target_user_id, exc_info=True)
+        await safe_send_message(client, target_user_id, f"**🎉 You've been accepted into {name}**")
     except Exception:
         pass
 

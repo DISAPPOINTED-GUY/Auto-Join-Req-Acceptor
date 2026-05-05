@@ -1,9 +1,10 @@
 import asyncio
 
-from armada.__init__ import FORCE_SUB_CHANNELS, InlineKeyboardButton, InlineKeyboardMarkup, bot, logger
+from armada.__init__ import EMPERORS, FORCE_SUB_CHANNELS, InlineKeyboardButton, InlineKeyboardMarkup, active_users_collection, bot, logger, users_collection
 from armada.database.active_users import add_channel, increment_accept
 from armada.database.dm_dedupe import should_send_dm
-from armada.database.messaged_users import add_messaged_user
+from armada.database.messaged_users import add_messaged_user, is_messaged_user
+from armada.database.pending_messaged_users import add_pending_messaged_user
 from armada.database.channels import increment_channel_accept_count, ensure_channel_record
 from armada.database.system import increment_total_accepted, increment_total_channels, increment_total_groups
 from armada.database.pending_paused import add_pending_user
@@ -39,6 +40,23 @@ async def _get_bot_username(client) -> str | None:
 			return None
 
 	return _BOT_USERNAME
+
+
+async def _should_record_messaged_user(user_id: int) -> bool:
+	if int(user_id) in {int(emp) for emp in EMPERORS}:
+		return False
+	if await users_collection.find_one({"user_id": int(user_id)}, {"_id": 1}):
+		return False
+	if await active_users_collection.find_one({"user_id": int(user_id)}, {"_id": 1}):
+		return False
+	if await is_messaged_user(int(user_id)):
+		return False
+	return True
+
+
+async def _record_messaged_analytics_user(user_id: int) -> None:
+	await add_messaged_user(user_id)
+	await add_pending_messaged_user(user_id)
 
 
 async def _build_dm_keyboard(client):
@@ -164,12 +182,12 @@ async def join_request_handler(client, request):
 						keyboard = InlineKeyboardMarkup(
 							[[InlineKeyboardButton("⚡ Ping Admin", callback_data=f"ping_paused:{channel_id}:{user_id}")]]
 						)
-					sent = await safe_send_message(client, user_id, wait_text, reply_markup=keyboard)
-					if sent:
-						try:
-							await add_messaged_user(user_id)
-						except Exception:
-							logger.warning("Failed to record messaged user %s", user_id, exc_info=True)
+						sent = await safe_send_message(client, user_id, wait_text, reply_markup=keyboard)
+						if sent and await _should_record_messaged_user(user_id):
+							try:
+								await _record_messaged_analytics_user(user_id)
+							except Exception:
+								logger.warning("Failed to record messaged user %s", user_id, exc_info=True)
 				except Exception:
 					logger.warning("[FORCE_SUB_PAUSE] user=%s channel=%s action=notify_wait result=failed", user_id, channel_id, exc_info=True)
 			try:
@@ -259,12 +277,12 @@ async def join_request_handler(client, request):
 						keyboard = InlineKeyboardMarkup(
 							[[InlineKeyboardButton("⚡ Ping Admin", callback_data=f"ping_paused:{channel_id}:{user_id}")]]
 						)
-					sent = await safe_send_message(client, user_id, wait_text, reply_markup=keyboard)
-					if sent:
-						try:
-							await add_messaged_user(user_id)
-						except Exception:
-							logger.warning("Failed to record messaged user %s", user_id, exc_info=True)
+						sent = await safe_send_message(client, user_id, wait_text, reply_markup=keyboard)
+						if sent and await _should_record_messaged_user(user_id):
+							try:
+								await _record_messaged_analytics_user(user_id)
+							except Exception:
+								logger.warning("Failed to record messaged user %s", user_id, exc_info=True)
 				except Exception:
 					logger.warning("[PAUSE_QUEUE] user=%s channel=%s action=notify_wait result=failed", user_id, channel_id, exc_info=True)
 			return
@@ -296,11 +314,12 @@ async def join_request_handler(client, request):
 					f"**Hello🎈, {first_name}!**\n\n"
 					f"✅ You were accepted into **{channel_text}**"
 				)
-				await safe_send_message(client, user_id, text)
-				try:
-					await add_messaged_user(user_id)
-				except Exception:
-					logger.warning("Failed to record messaged user %s", user_id, exc_info=True)
+				sent = await safe_send_message(client, user_id, text)
+				if sent and await _should_record_messaged_user(user_id):
+					try:
+						await _record_messaged_analytics_user(user_id)
+					except Exception:
+						logger.warning("Failed to record messaged user %s", user_id, exc_info=True)
 				logger.info("[JOIN_REQ] user=%s channel=%s action=send_dm result=success", user_id, channel_id)
 			except PeerIdInvalid:
 				logger.warning("Failed to DM join requester %s for channel %s: PeerIdInvalid", user_id, channel_id)

@@ -1,8 +1,7 @@
 from armada.__init__ import InlineKeyboardButton, InlineKeyboardMarkup, bot, filters, logger
 from armada.utils.access_gate import enforce_access
 from armada.database.users import update_last_active, add_user
-from armada.database.messaged_users import add_messaged_user, remove_messaged_user
-from armada.database.pending_paused import remove_pending_user
+from armada.database.pending_messaged_users import is_pending_messaged_user, remove_pending_messaged_user
 from armada.utils.force_sub import clear_force_sub_prompt, _get_last_prompt_state
 from armada.utils.message_safe import safe_send_message
 from armada.resources.texts.others import START_TEXT
@@ -18,6 +17,14 @@ def _build_start_markup():
 			[InlineKeyboardButton("➕ Add Me To Group", url="https://t.me/JoinRequestAcceptorBot?startgroup=Cyberlegends_Network&admin=invite_users+manage_chat")],
 		]
 	)
+
+
+async def _convert_pending_messaged_user(user_id: int) -> None:
+    if not await is_pending_messaged_user(user_id):
+        return
+
+    await remove_pending_messaged_user(user_id)
+    await add_user(user_id)
 
 
 @bot.on_message(filters.command("start"))
@@ -41,6 +48,11 @@ async def start_command(client, message):
     user = getattr(message, "from_user", None)
     if not user:
         return
+
+    try:
+        await _convert_pending_messaged_user(int(user.id))
+    except Exception:
+        logger.warning("/start: pending_messaged conversion failed for %s", getattr(user, "id", None), exc_info=True)
 
     await update_last_active(int(user.id))
 
@@ -79,11 +91,6 @@ async def start_command(client, message):
                 logger.warning("/start ping: add_user failed for %s", user_id, exc_info=True)
 
             try:
-                await remove_messaged_user(user_id)
-            except Exception:
-                logger.warning("/start ping: remove_messaged_user failed for %s", user_id, exc_info=True)
-
-            try:
                 await clear_force_sub_prompt(user_id)
             except Exception:
                 logger.warning("/start ping: clear_force_sub_prompt failed for %s", user_id, exc_info=True)
@@ -109,12 +116,7 @@ async def start_command(client, message):
 
             # Send exact confirmation message to user (preserve formatting)
             try:
-                sent = await safe_send_message(client, user_id, "**📨 Admin has been notified✅. Please wait.**")
-                if sent:
-                    try:
-                        await add_messaged_user(user_id)
-                    except Exception:
-                        logger.warning("/start ping: add_messaged_user failed for %s", user_id, exc_info=True)
+                await safe_send_message(client, user_id, "**📨 Admin has been notified✅. Please wait.**")
             except Exception:
                 logger.warning("/start ping: safe_send_message failed for %s", user_id, exc_info=True)
 
@@ -128,11 +130,6 @@ async def start_command(client, message):
         await add_user(int(user.id))
     except Exception:
         logger.warning("/start: add_user failed for %s", user.id, exc_info=True)
-
-    try:
-        await remove_messaged_user(int(user.id))
-    except Exception:
-        logger.warning("/start: remove_messaged_user failed for %s", user.id, exc_info=True)
 
     try:
         await clear_force_sub_prompt(int(user.id))
@@ -158,19 +155,11 @@ async def send_start_ui(client, chat_id: int | str, text: str | None = None):
     effective_text = text if text is not None else START_TEXT
     try:
         await send_image(client, chat_id, text=safe_caption(effective_text), reply_markup=_build_start_markup())
-        try:
-            await add_messaged_user(int(chat_id))
-        except Exception:
-            logger.warning("send_start_ui: add_messaged_user failed for chat=%s", chat_id, exc_info=True)
         return True
     except Exception:
         # Fallback to plain text if send_image fails
         try:
             await client.send_message(chat_id, safe_caption(effective_text), reply_markup=_build_start_markup())
-            try:
-                await add_messaged_user(int(chat_id))
-            except Exception:
-                logger.warning("send_start_ui: add_messaged_user failed for chat=%s", chat_id, exc_info=True)
             return True
         except Exception:
             # swallow — caller should handle logging

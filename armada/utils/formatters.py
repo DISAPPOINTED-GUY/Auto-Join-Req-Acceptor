@@ -125,7 +125,9 @@ def format_user_stats(data) -> str:
 def format_global_stats(data) -> str:
 	data = data or {}
 	total_users = _as_int(data.get("total_users", 0))
-	total_pending_messaged = _as_int(data.get("total_pending_messaged", 0))
+	total_messaged_users = _as_int(data.get("total_messaged_users", 0))
+	total_pending_messaged_users = _as_int(data.get("total_pending_messaged_users", 0))
+	total_pending_users = _as_int(data.get("total_pending_users", 0))
 	active_users = _as_int(data.get("active_users", 0))
 	total_emperors = _as_int(data.get("total_emperors", 0))
 	normal_users = _as_int(data.get("normal_users", total_users - active_users))
@@ -143,8 +145,10 @@ def format_global_stats(data) -> str:
 			f"**👑 Emperors: {total_emperors:,}**",
 			f"**📊 Normal Users: {normal_users:,}**",
 			f"**🔥 Active Users: {active_users:,}**",
-			f"**📩 Pending Users: {total_pending_messaged:,}**",
 
+			f"**✉️ Messaged Users: {total_messaged_users:,}**",
+			f"**📩 Pending Messaged Users: {total_pending_messaged_users:,}**",
+			f"**📩 Pending Users: {total_pending_users:,}**",
 			f"**📈 Conversion Rate: {_format_float(conversion_rate * 100)}%**",
 
 			"",
