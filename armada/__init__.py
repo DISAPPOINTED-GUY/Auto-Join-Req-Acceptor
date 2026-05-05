@@ -65,6 +65,7 @@ try:
         users_collection = async_db['users']
         messaged_users_collection = async_db['messaged_users']
         pending_messaged_users_collection = async_db['pending_messaged_users']
+        channel_notification_settings_collection = async_db['channel_notification_settings']
         active_users_collection = async_db['active_users']
         channels_collection = async_db['channels']
         system_collection = async_db['system']

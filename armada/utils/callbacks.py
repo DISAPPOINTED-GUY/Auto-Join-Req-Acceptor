@@ -1,9 +1,10 @@
 from armada.__init__ import *
 from armada.utils.auth import is_active_user, is_emperor
 from armada.utils.access_gate import enforce_access
+from armada.utils.channel_notifications import get_channel_notification, set_channel_notification
 from armada.utils.force_sub import check_force_sub, clear_force_sub_prompt, get_unjoined_channels, get_invite_links
 from armada.utils.stats_helper import get_global_stats, get_user_stats
-from armada.database.pending_paused import update_last_ping_time, get_pending_users, get_channel_notifications, set_channel_notifications as set_paused_notifications, can_ping_again
+from armada.database.pending_paused import update_last_ping_time, get_pending_users, can_ping_again
 from armada.database.channels import get_channel, increment_channel_accept_count
 from armada.database.active_users import increment_accept, get_user_notifications_enabled, set_user_notifications_enabled
 from armada.database.system import increment_total_accepted
@@ -108,7 +109,7 @@ async def _notify_owner_for_paused_ping(client, channel_id: int, target_user_id:
         return
 
     # Check 2: Are notifications enabled for this channel?
-    if not await get_channel_notifications(channel_id):
+    if not await get_channel_notification(channel_id):
         logger.warning("[PAUSE_PING] user=%s channel=%s check=notifications result=disabled", target_user_id, channel_id)
         return
 
@@ -181,7 +182,7 @@ async def _notify_owner_for_paused_ping(client, channel_id: int, target_user_id:
     )
 
     # Final notification flag check just before send
-    if not await get_channel_notifications(channel_id):
+    if not await get_channel_notification(channel_id):
         logger.warning("[PAUSE_PING] user=%s channel=%s stage=pre_send check=notifications result=disabled", target_user_id, channel_id)
         return
     if not await get_user_notifications_enabled(owner_id):
@@ -624,7 +625,7 @@ async def paused_admin_disable_callback(client, callback_query):
 
     # Update DB: disable notifications
     try:
-        await set_paused_notifications(channel_id, False)
+        await set_channel_notification(channel_id, False)
     except Exception:
         logger.warning("[PAUSE_ADMIN_DISABLE] db_update_failed", exc_info=True)
 
@@ -672,7 +673,7 @@ async def notif_on_callback(client, callback_query):
             channel_id = channel.get("channel_id")
             if channel_id is None:
                 continue
-            await set_paused_notifications(int(channel_id), True)
+            await set_channel_notification(int(channel_id), True)
     except Exception:
         logger.warning("[NOTIF_ON] failed for user=%s", int(user.id), exc_info=True)
 
@@ -711,7 +712,7 @@ async def notif_off_callback(client, callback_query):
             channel_id = channel.get("channel_id")
             if channel_id is None:
                 continue
-            await set_paused_notifications(int(channel_id), False)
+            await set_channel_notification(int(channel_id), False)
     except Exception:
         logger.warning("[NOTIF_OFF] failed for user=%s", int(user.id), exc_info=True)
 

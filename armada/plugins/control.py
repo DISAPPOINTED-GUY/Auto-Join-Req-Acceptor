@@ -1,6 +1,7 @@
 from armada.__init__ import InlineKeyboardButton, InlineKeyboardMarkup, async_user_state_collection, bot, filters, logger
 from armada.database.active_users import set_status as set_channel_status, get_user_notifications_enabled
-from armada.database.pending_paused import clear_channel as clear_pending_channel, get_channel_notifications, get_pending_users, remove_pending_user
+from armada.database.pending_paused import clear_channel as clear_pending_channel, get_pending_users, remove_pending_user
+from armada.utils.channel_notifications import get_channel_notification, set_channel_notification
 from armada.database.system import increment_total_accepted_by
 from armada.database.user_channels import get_user_channels as get_user_channels_data
 from armada.utils.access_gate import enforce_access
@@ -287,7 +288,7 @@ async def _notifications_enabled_for_user(client, user_id: int) -> bool:
 
 	for channel in channels:
 		channel_id = int(channel.get("channel_id", 0))
-		if not await get_channel_notifications(channel_id):
+		if not await get_channel_notification(channel_id):
 			return False
 
 	return True
