@@ -126,12 +126,28 @@ async def join_request_handler(client, request):
 		channel_name, channel_link = _extract_channel_metadata(chat, request)
 
 		owner_id = await _resolve_owner_id(request)
-		invite_link = getattr(request, "invite_link", None)
-		link = getattr(invite_link, "invite_link", None)
+		link = channel_link
 
 		if owner_id is None:
 			logger.warning("[JOIN_REQ] user=%s channel=%s action=resolve_owner result=failed", user_id, channel_id)
 			return
+
+		channels = await get_user_channels(owner_id)
+		channel_entry = next(
+			(ch for ch in channels if int(ch.get("channel_id", 0)) == channel_id),
+			None,
+		)
+
+		# Register unknown channels immediately so state routing can continue.
+		if channel_entry is None:
+			await add_channel(
+				owner_id,
+				channel_id,
+				link or str(channel_id),
+				channel_title=channel_name if channel_name != "this channel/group" else None,
+				channel_username=getattr(chat, "username", None),
+			)
+			channel_entry = {"status": "active"}
 
 		is_active = await is_active_user(owner_id)
 		if not is_active:
@@ -197,32 +213,12 @@ async def join_request_handler(client, request):
 				logger.warning("[FORCE_SUB_PAUSE] owner=%s action=notice result=failed", owner_id, exc_info=True)
 			return
 
-		channels = await get_user_channels(owner_id)
 		# Force-sub gate passed: reset owner notification state so the next
 		# failure (after recovery) triggers a fresh notice.
 		try:
 			await reset_owner_force_sub_notified(owner_id)
 		except Exception:
 			logger.warning("[JOIN_REQ] owner=%s action=reset_force_sub_notified result=failed", owner_id, exc_info=True)
-		channel_entry = next(
-			(ch for ch in channels if int(ch.get("channel_id", 0)) == channel_id),
-			None,
-		)
-
-		# Ensure the channel is mapped before incrementing counters.
-		if channel_entry is None and link:
-			await add_channel(
-				owner_id,
-				channel_id,
-				link,
-				channel_title=channel_name if channel_name != "this channel/group" else None,
-				channel_username=getattr(chat, "username", None),
-			)
-			channel_entry = {"status": "active"}
-
-		if channel_entry is None:
-			logger.warning("[JOIN_REQ] user=%s channel=%s owner=%s action=find_channel result=not_found", user_id, channel_id, owner_id)
-			return
 
 		stored_title = str((channel_entry or {}).get("channel_title") or "").strip()
 		if not stored_title:
