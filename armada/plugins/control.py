@@ -1,5 +1,5 @@
 from armada.__init__ import InlineKeyboardButton, InlineKeyboardMarkup, async_user_state_collection, bot, filters, logger
-from armada.database.active_users import set_status as set_channel_status, get_user_notifications_enabled
+from armada.database.active_users import set_status as set_channel_status, get_user_notifications_enabled, get_channel_status
 from armada.database.pending_paused import clear_channel as clear_pending_channel, get_pending_users, remove_pending_user
 from armada.utils.channel_notifications import get_channel_notification, set_channel_notification
 from armada.database.system import increment_total_accepted_by
@@ -312,7 +312,7 @@ async def notifications_command(client, message):
 	if not enabled:
 		keyboard = InlineKeyboardMarkup([[InlineKeyboardButton("🔔 Turn On Notifications", callback_data="notif_on")]])
 		await message.reply(
-			"**🔕 Notifications are currently disabled.**\n\nEnable them to receive join request alerts.",
+			"**🔕 Notifications are currently disabled.**\n\n_Enable them to receive join request alerts._",
 			reply_markup=keyboard,
 		)
 		return
@@ -398,21 +398,47 @@ async def control_channel_callback(client, callback_query):
 		return
 
 	if base_action == "pause":
+		# Idempotent: check current state before writing
+		current = await get_channel_status(int(user.id), channel_id)
+		close_kb = InlineKeyboardMarkup([[InlineKeyboardButton("Close", callback_data="close")]])
+		if current == "paused":
+			await _safe_update_message(
+				client,
+				callback_query.message,
+				f"⏸ Channel already paused\n\n📢 {channel_name}",
+				reply_markup=close_kb,
+			)
+			await callback_query.answer()
+			return
 		await set_channel_status(int(user.id), channel_id, "paused")
 		await _safe_update_message(
 			client,
 			callback_query.message,
-			f"⏸ Channel Paused\n\n📢 {channel_name}\n\nNew join requests will NOT be auto-accepted.",
+			f"**📢 {channel_name}\n\n``⏸ Channel Paused``\n\n**__New join requests will NOT be auto-accepted.🚫__**",
+			reply_markup=close_kb,
 		)
 		await callback_query.answer()
 		return
 
 	if base_action == "resume":
+		# Idempotent: check current state before writing
+		current = await get_channel_status(int(user.id), channel_id)
+		close_kb = InlineKeyboardMarkup([[InlineKeyboardButton("Close", callback_data="close")]])
+		if current == "active":
+			await _safe_update_message(
+				client,
+				callback_query.message,
+				f"**📢 {channel_name}** __is already active.__",
+				reply_markup=close_kb,
+			)
+			await callback_query.answer()
+			return
 		await set_channel_status(int(user.id), channel_id, "active")
 		await _safe_update_message(
 			client,
 			callback_query.message,
-			f"▶ Channel Resumed\n\n📢 {channel_name}\n\nJoin requests will now be accepted automatically.",
+			f" **📢 {channel_name} ** \n\n``▶ Channel Resumed``\n\n ** __Join requests from NOW will be accepted automatically.✅__**",
+			reply_markup=close_kb,
 		)
 		await callback_query.answer()
 		return
@@ -490,9 +516,16 @@ async def pause_command(client, message):
 		return
 
 	user_id = int(user.id)
+	# Idempotent update: check current state first
+	current = await get_channel_status(user_id, channel_id)
+	close_kb = InlineKeyboardMarkup([[InlineKeyboardButton("Close", callback_data="close")]])
+	if current == "paused":
+		await message.reply(f"**{channel_name}: is already paused⛔**", reply_markup=close_kb)
+		return
+
 	await set_channel_status(user_id, channel_id, "paused")
 	logger.info("[CONTROL] user=%s channel=%s action=pause result=success", user_id, channel_id)
-	await message.reply(f"{channel_name}: paused")
+	await message.reply(f"**{channel_name}: is now paused⛔**", reply_markup=close_kb)
 
 
 @bot.on_message(filters.command("resume"))
@@ -524,9 +557,16 @@ async def resume_command(client, message):
 		return
 
 	user_id = int(user.id)
+	# Idempotent update: check current state first
+	current = await get_channel_status(user_id, channel_id)
+	close_kb = InlineKeyboardMarkup([[InlineKeyboardButton("Close", callback_data="close")]])
+	if current == "active":
+		await message.reply(f"**{channel_name}: is already active✅**", reply_markup=close_kb)
+		return
+
 	await set_channel_status(user_id, channel_id, "active")
 	logger.info("[CONTROL] user=%s channel=%s action=resume result=success", user_id, channel_id)
-	await message.reply(f"{channel_name}: resumed")
+	await message.reply(f"**{channel_name}: is now resumed✅**", reply_markup=close_kb)
 
 
 @bot.on_message(filters.command("acceptall"))
@@ -559,16 +599,21 @@ async def acceptall_command(client, message):
 	
 	user_id = int(user.id)
 	pending_users = await get_pending_users(channel_id)
+	close_kb = InlineKeyboardMarkup([[InlineKeyboardButton("Close", callback_data="close")]])
 	status_message = await message.reply("⚡ Accepting all pending requests...")
 	accepted = await _accept_pending_users(client, channel_id, pending_users, None)
 	if accepted <= 0:
 		logger.info("[CONTROL] user=%s channel=%s action=acceptall result=no_pending_users", user_id, channel_id)
-		await _safe_update_message(client, status_message, "No pending users.")
+		await _safe_update_message(client, status_message, "**No pending users request.❗**")
 		return
 	
 	failed = max(len(pending_users) - accepted, 0)
 	logger.info("[CONTROL] user=%s channel=%s action=acceptall result=success count=%s failed=%s", user_id, channel_id, accepted, failed)
-	await _safe_update_message(client, status_message, f"✅ Accepted {accepted} users\n⚠️ Skipped {failed} users\n📢 {channel_name}")
+	await _safe_update_message(
+		client,
+		status_message,
+		f"**{channel_name}**\n\n**✅ Accepted:** {accepted} users\n**⚠️ Skipped:** {failed} users",
+	)
 
 
 @bot.on_message(filters.command("accept"))
@@ -623,10 +668,14 @@ async def accept_command(client, message):
 	
 	user_id = int(user.id)
 	accepted, failed, remaining = await _process_accept_queue(client, channel_id, requested=limit)
+
 	if accepted <= 0:
 		logger.info("[CONTROL] user=%s channel=%s action=accept result=no_pending_users limit=%s", user_id, channel_id, limit)
-		await message.reply("No pending users.")
+		await message.reply("**No pending join requests❗.**")
 		return
-	
+    
 	logger.info("[CONTROL] user=%s channel=%s action=accept result=success count=%s failed=%s remaining=%s limit=%s", user_id, channel_id, accepted, failed, remaining, limit)
-	await message.reply(f"✅ Accepted: {accepted} users\n⚠️ Skipped: {failed} users\n📦 Remaining: {remaining}")
+	await message.reply(
+		f"**Accepted:**✅ {accepted} users\n**⚠️ Skipped:** {failed} users\n**📦 Remaining:** {remaining}",
+
+	)

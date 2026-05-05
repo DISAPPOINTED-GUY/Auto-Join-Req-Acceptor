@@ -22,6 +22,12 @@ from pyrogram.errors import PeerIdInvalid
 _BOT_USERNAME = None
 _BOT_USERNAME_LOCK = asyncio.Lock()
 
+# In-process dedupe set to prevent concurrent duplicate handling of the same
+# (channel_id, user_id) pair. This prevents retries/races within the same
+# process. Protected by `_PROCESSING_LOCK`.
+_PROCESSING: set[str] = set()
+_PROCESSING_LOCK = asyncio.Lock()
+
 
 async def _get_bot_username(client) -> str | None:
 	global _BOT_USERNAME
@@ -122,11 +128,36 @@ async def join_request_handler(client, request):
 			return
 
 		user_id = int(from_user.id)
+		# Prevent duplicate concurrent processing in this process.
+		processing_key = f"{channel_id}:{user_id}"
+		async with _PROCESSING_LOCK:
+			if processing_key in _PROCESSING:
+				return
+			_PROCESSING.add(processing_key)
 		chat = getattr(request, "chat", None)
 		channel_name, channel_link = _extract_channel_metadata(chat, request)
 
 		owner_id = await _resolve_owner_id(request)
 		link = channel_link
+
+		# Quick membership check: if the requester is already a member of the
+		# channel, skip further processing. This guards against Telegram retry
+		# delivering the same join request after approval.
+		try:
+			member = await client.get_chat_member(channel_id, user_id)
+			member_status = getattr(member, "status", "").lower()
+			if member_status in {"member", "administrator", "creator"}:
+				async with _PROCESSING_LOCK:
+					_PROCESSING.discard(processing_key)
+				return
+		except Exception:
+			# If we can't determine membership, continue handling normally.
+			pass
+
+		# Track whether this channel record was newly created. We'll call
+		# `ensure_channel_record` early so stats are consistent and then reuse
+		# the result later to avoid double increments.
+		channel_is_new: bool | None = None
 
 		if owner_id is None:
 			logger.warning("[JOIN_REQ] user=%s channel=%s action=resolve_owner result=failed", user_id, channel_id)
@@ -148,6 +179,31 @@ async def join_request_handler(client, request):
 				channel_username=getattr(chat, "username", None),
 			)
 			channel_entry = {"status": "active"}
+
+		# Ensure the global channel record exists (self-healing). Call this
+		# before any branching so stats/metrics are consistent. `ensure_channel_record`
+		# is idempotent and returns True only when the document was inserted.
+		try:
+			channel_is_new = await ensure_channel_record(
+				channel_id,
+				owner_id=owner_id,
+				link=link,
+				channel_title=channel_name if channel_name != "this channel/group" else None,
+				channel_username=getattr(chat, "username", None),
+				chat_type=(str(getattr(chat, "type", "")).lower() or None),
+			)
+			if channel_is_new:
+				try:
+					chat_type_str_tmp = str(getattr(chat, "type", "")).lower()
+					if chat_type_str_tmp in {"group", "supergroup"}:
+						await increment_total_groups()
+					else:
+						await increment_total_channels()
+				except Exception:
+					logger.warning("[JOIN_REQ] channel=%s action=increment_global result=failed", channel_id, exc_info=True)
+		except Exception:
+			# If channel upsert fails, log minimally and continue — do not abort join flow.
+			logger.warning("[JOIN_REQ] channel=%s action=ensure_channel_record result=failed", channel_id, exc_info=True)
 
 		is_active = await is_active_user(owner_id)
 		if not is_active:
@@ -215,6 +271,8 @@ async def join_request_handler(client, request):
 				await send_force_sub_owner_pause_notice(client, owner_id)
 			except Exception:
 				logger.warning("[FORCE_SUB_PAUSE] owner=%s action=notice result=failed", owner_id, exc_info=True)
+			async with _PROCESSING_LOCK:
+				_PROCESSING.discard(processing_key)
 			return
 
 		# Force-sub gate passed: reset owner notification state so the next
@@ -287,6 +345,8 @@ async def join_request_handler(client, request):
 						logger.warning("Failed to record messaged user %s", user_id, exc_info=True)
 			except Exception:
 				logger.warning("[PAUSE_QUEUE] user=%s channel=%s action=notify_wait result=failed", user_id, channel_id, exc_info=True)
+			async with _PROCESSING_LOCK:
+				_PROCESSING.discard(processing_key)
 			return
 
 		# Active flow: send start message first, then the acceptance DM.
@@ -328,27 +388,52 @@ async def join_request_handler(client, request):
 			except Exception:
 				logger.warning("Failed to DM join requester %s for channel %s", user_id, channel_id, exc_info=True)
 
-		await client.approve_chat_join_request(channel_id, user_id)
-		await increment_accept(owner_id, channel_id)
-		# Ensure channel exists in the global channels collection.
-		# Returns True when the channel is new → increment global stats.
-		chat_type_str = str(getattr(chat, "type", "")).lower()
-		channel_is_new = await ensure_channel_record(
-			channel_id,
-			owner_id=owner_id,
-			link=link,
-			channel_title=channel_name if channel_name != "this channel/group" else None,
-			channel_username=getattr(chat, "username", None),
-			chat_type=chat_type_str or None,
-		)
+		try:
+			await client.approve_chat_join_request(channel_id, user_id)
+		except Exception:
+			# Approval failures are possible; log and continue to update stats
+			logger.warning("[JOIN_REQ] user=%s channel=%s action=approve result=failed", user_id, channel_id, exc_info=True)
+
+		try:
+			await increment_accept(owner_id, channel_id)
+		except Exception:
+			logger.warning("[JOIN_REQ] owner=%s channel=%s action=increment_accept result=failed", owner_id, channel_id, exc_info=True)
+
+		# `ensure_channel_record` was called earlier for self-healing. If for
+		# any reason it wasn't, call it now and honor the return value for
+		# single-time stats increments.
+		if channel_is_new is None:
+			try:
+				chat_type_str = str(getattr(chat, "type", "")).lower()
+				channel_is_new = await ensure_channel_record(
+					channel_id,
+					owner_id=owner_id,
+					link=link,
+					channel_title=channel_name if channel_name != "this channel/group" else None,
+					channel_username=getattr(chat, "username", None),
+					chat_type=chat_type_str or None,
+				)
+			except Exception:
+				channel_is_new = False
+
 		if channel_is_new:
 			try:
+				# Use the chat type we computed earlier when available.
+				chat_type_str = str(getattr(chat, "type", "")).lower()
 				if chat_type_str in {"group", "supergroup"}:
 					await increment_total_groups()
 				else:
 					await increment_total_channels()
 			except Exception as exc:
 				logger.warning("[JOIN_REQ] channel=%s action=increment_global result=failed: %s", channel_id, exc)
+			try:
+				await safe_send_message(
+					client,
+					owner_id,
+					"Auto-accept system activated for your channel.\nJoin requests will now be handled automatically.\nUse /help to explore advanced commands.",
+				)
+			except Exception:
+				pass
 		channel_total = await increment_channel_accept_count(channel_id)
 		await increment_total_accepted()
 		await check_and_log_milestone(client, owner_id, channel_id, accepted_count=channel_total)

@@ -219,6 +219,7 @@ async def verify_force_sub_callback(client, callback_query):
     user_id = int(user.id)
     logger.info("Force-sub verify triggered by user %d", user_id)
 
+
     if user_id in EMPERORS:
         await clear_force_sub_prompt(user_id)
         await _safe_delete_message(callback_query)
@@ -277,6 +278,20 @@ async def verify_force_sub_callback(client, callback_query):
         pass
     await callback_query.answer("⚠️ Please join all required channels first.", show_alert=True)
 
+
+
+@bot.on_callback_query(filters.regex(r"^close$"))
+async def close_callback(client, callback_query):
+    # Delete only the bot message containing the Close button. Ignore errors
+    # silently if the message is already deleted or not deletable.
+    try:
+        await callback_query.message.delete()
+    except Exception:
+        pass
+    try:
+        await callback_query.answer()
+    except Exception:
+        pass
 
 @bot.on_callback_query(filters.regex("^stats$"))
 async def stats_main_callback(client, callback_query):

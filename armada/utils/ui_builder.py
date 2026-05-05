@@ -30,6 +30,9 @@ def build_channel_keyboard(channels: list, action: str, page: int = 1, per_page:
 		if nav_buttons:
 			buttons.append(nav_buttons)
 
+	# Always include a Close button row so command responses can be dismissed.
+	buttons.append([InlineKeyboardButton("Close", callback_data="close")])
+
 	return InlineKeyboardMarkup(buttons)
 
 

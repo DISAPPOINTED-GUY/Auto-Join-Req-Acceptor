@@ -9,6 +9,7 @@ def _help_main_keyboard() -> InlineKeyboardMarkup:
 			[InlineKeyboardButton("📖 Basic Usage", callback_data="help:basic")],
 			[InlineKeyboardButton("⚙️ Advanced Usage", callback_data="help:advanced")],
 			[InlineKeyboardButton("📦 Others", callback_data="help:others")],
+			[InlineKeyboardButton("Close", callback_data="close")],
 		]
 	)
 
