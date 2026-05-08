@@ -122,7 +122,7 @@ async def start_aiogram_polling() -> None:
 			await _aiogram_dispatcher.start_polling(
 				_aiogram_bot,
 				allowed_updates=["my_chat_member"],
-				skip_updates=False,
+				skip_updates=True,
 			)
 
 		_aiogram_task = asyncio.create_task(_run_polling())
