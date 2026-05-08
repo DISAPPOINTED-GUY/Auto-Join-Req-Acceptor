@@ -1,5 +1,28 @@
+import asyncio
+
 from armada.__init__ import LOG_GRP_ID, bot, logger
 from armada.database.channels import get_channel
+
+
+_BOT_USER_ID: int | None = None
+_BOT_USER_ID_LOCK = asyncio.Lock()
+
+
+async def _get_bot_user_id(client) -> int | None:
+	global _BOT_USER_ID
+	if _BOT_USER_ID:
+		return _BOT_USER_ID
+	async with _BOT_USER_ID_LOCK:
+		if _BOT_USER_ID:
+			return _BOT_USER_ID
+		try:
+			me = await client.get_me()
+			_BOT_USER_ID = int(me.id)
+		except Exception:
+			return None
+	return _BOT_USER_ID
+
+
 @bot.on_chat_member_updated()
 async def admin_loss_watcher(client, update):
 	try:
@@ -15,8 +38,8 @@ async def admin_loss_watcher(client, update):
 		new_member_user = getattr(new_member, "user", None)
 		new_status = str(getattr(new_member, "status", "")).lower()
 
-		me = await client.get_me()
-		if not new_member_user or int(getattr(new_member_user, "id", 0)) != int(me.id):
+		bot_user_id = await _get_bot_user_id(client)
+		if not bot_user_id or not new_member_user or int(getattr(new_member_user, "id", 0)) != int(bot_user_id):
 			return
 
 		if new_status in {"administrator", "creator", "owner"}:

@@ -87,7 +87,7 @@ async def lifecycle_watcher(client, update):
 		logger.warning("[LIFECYCLE] channel=%s action=cleanup result=failed", channel_id, exc_info=True)
 		return
 
-	if old_status in admin_statuses and new_status not in admin_statuses and new_status not in {"kicked", "left"}:
+	if old_status in admin_statuses and new_status not in {"kicked", "left"}:
 		try:
 			await client.leave_chat(channel_id)
 		except Exception:

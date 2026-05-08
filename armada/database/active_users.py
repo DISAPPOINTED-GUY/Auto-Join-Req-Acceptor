@@ -1,6 +1,8 @@
 import logging
 from datetime import datetime, timezone
 
+from armada.database.users import add_user
+
 
 logger = logging.getLogger(__name__)
 
@@ -36,7 +38,6 @@ async def _ensure_user_doc(user_id: int) -> None:
 
 async def _convert_to_normal_user(user_id: int) -> None:
 	try:
-		from armada.database.users import add_user
 		await add_user(int(user_id))
 	except Exception as exc:
 		logger.warning("Failed to convert active user %s to normal user: %s", user_id, exc)
