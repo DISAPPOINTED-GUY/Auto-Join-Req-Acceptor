@@ -5,4 +5,3 @@ PyMongo
 motor
 aiohttp
 pytz
-aiogram>=3.0.0

@@ -76,7 +76,7 @@ async def channel_add_handler(client, update):
 
 		# Ignore bot removal/demotion here.
 		# Dedicated cleanup (remove channel, decrement counters, owner notify) is
-		# handled by Aiogram's my_chat_member listener via lifecycle_service.cleanup_channel_state().
+		# handled centrally by lifecycle_watcher via my_chat_member updates.
 		new_member_user = getattr(new_chat_member, "user", None)
 		bot_user_id = await _get_bot_user_id(client)
 		if (
