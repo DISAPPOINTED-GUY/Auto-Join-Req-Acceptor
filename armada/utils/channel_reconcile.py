@@ -11,14 +11,10 @@ _BOT_USER_ID_LOCK = asyncio.Lock()
 
 
 def _escape_md(text: str) -> str:
-	return (
-		str(text or "")
-		.replace("\\", "\\\\")
-		.replace("*", "\\*")
-		.replace("_", "\\_")
-		.replace("`", "\\`")
-		.replace("[", "\\[")
-	)
+	escaped = str(text or "")
+	for char in ["\\", "_", "*", "[", "]", "(", ")", "~", "`", ">", "#", "+", "-", "=", "|", "{", "}", ".", "!"]:
+		escaped = escaped.replace(char, f"\\{char}")
+	return escaped
 
 
 async def _get_bot_user_id(client) -> int | None:
@@ -132,15 +128,16 @@ async def cleanup_channel_membership(
 
 	channel_entry = owner_entries[0][1] if owner_entries else {}
 	channel_name = _channel_display_name(chat, channel_doc, channel_entry)
-	reason_text = str(notification_reason or "Bot is no longer admin in this chat.")
+	reason_text = _escape_md(str(notification_reason or "Bot is no longer admin in this chat."))
 	channel_name_md = _escape_md(channel_name)
+	channel_id_md = _escape_md(str(channel_id))
 
 	async def _notify_owner(owner_user_id: int) -> None:
 		try:
 			await safe_send_message(
 				client,
 				int(owner_user_id),
-				f"⚠️ [Owner](tg://user?id={int(owner_user_id)}), bot was removed/demoted from *{channel_name_md}* (`{channel_id}`).\n"
+				f"⚠️ [Owner](tg://user?id={int(owner_user_id)}), bot was removed/demoted from *{channel_name_md}* (`{channel_id_md}`).\n"
 				f"{reason_text}\n"
 				"Channel has been removed from your active list.",
 			)

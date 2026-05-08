@@ -5,6 +5,11 @@ from armada.utils.channel_reconcile import reconcile_active_user_channels
 from armada.utils.force_sub import check_force_sub, clear_force_sub_prompt, send_force_sub_prompt
 
 
+_SKIP_RECONCILE_COMMANDS = {"start", "help"}
+_SKIP_RECONCILE_CALLBACK_PREFIXES = ("help:",)
+_SKIP_RECONCILE_CALLBACKS = {"start_menu", "verify_force_sub"}
+
+
 def _extract_user_id(update) -> int | None:
 	user = getattr(update, "from_user", None)
 	if not user:
@@ -49,9 +54,9 @@ async def enforce_access(client, update) -> bool:
 			data = ""
 
 		should_reconcile = True
-		if command in {"start", "help"}:
+		if command in _SKIP_RECONCILE_COMMANDS:
 			should_reconcile = False
-		if data.startswith("help:") or data in {"start_menu", "verify_force_sub"}:
+		if data.startswith(_SKIP_RECONCILE_CALLBACK_PREFIXES) or data in _SKIP_RECONCILE_CALLBACKS:
 			should_reconcile = False
 
 		if should_reconcile:
