@@ -8,11 +8,17 @@ from armada.utils.message_safe import safe_send_message
 
 _BOT_USER_ID: int | None = None
 _BOT_USER_ID_LOCK = asyncio.Lock()
+_MARKDOWN_SPECIAL_CHARS = ("\\", "_", "*", "[", "]", "(", ")", "~", "`", ">", "#", "+", "-", "=", "|", "{", "}", ".", "!")
+_OWNER_REMOVAL_MESSAGE = (
+	"⚠️ [Owner](tg://user?id={owner_id}), bot was removed/demoted from *{channel_name}* (`{channel_id}`).\n"
+	"{reason}\n"
+	"Channel has been removed from your active list."
+)
 
 
 def _escape_md(text: str) -> str:
 	escaped = str(text or "")
-	for char in ["\\", "_", "*", "[", "]", "(", ")", "~", "`", ">", "#", "+", "-", "=", "|", "{", "}", ".", "!"]:
+	for char in _MARKDOWN_SPECIAL_CHARS:
 		escaped = escaped.replace(char, f"\\{char}")
 	return escaped
 
@@ -137,9 +143,12 @@ async def cleanup_channel_membership(
 			await safe_send_message(
 				client,
 				int(owner_user_id),
-				f"⚠️ [Owner](tg://user?id={int(owner_user_id)}), bot was removed/demoted from *{channel_name_md}* (`{channel_id_md}`).\n"
-				f"{reason_text}\n"
-				"Channel has been removed from your active list.",
+				_OWNER_REMOVAL_MESSAGE.format(
+					owner_id=int(owner_user_id),
+					channel_name=channel_name_md,
+					channel_id=channel_id_md,
+					reason=reason_text,
+				),
 			)
 		except Exception:
 			pass

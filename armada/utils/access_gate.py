@@ -56,7 +56,7 @@ async def enforce_access(client, update) -> bool:
 		should_reconcile = True
 		if command in _SKIP_RECONCILE_COMMANDS:
 			should_reconcile = False
-		if data.startswith(_SKIP_RECONCILE_CALLBACK_PREFIXES) or data in _SKIP_RECONCILE_CALLBACKS:
+		if data and (data.startswith(_SKIP_RECONCILE_CALLBACK_PREFIXES) or data in _SKIP_RECONCILE_CALLBACKS):
 			should_reconcile = False
 
 		if should_reconcile:

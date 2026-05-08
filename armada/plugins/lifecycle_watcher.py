@@ -67,7 +67,7 @@ async def lifecycle_watcher(client, update):
 			chat=chat,
 			notify_owner=True,
 			notify_owner_first=True,
-			notification_reason="Auto-accept is now disabled. Re-add bot with admin rights to resume.",
+			notification_reason="Auto-accept is now disabled. Re-add the bot with admin rights to resume.",
 		)
 	except Exception:
 		logger.warning("[LIFECYCLE] channel=%s action=cleanup result=failed", channel_id, exc_info=True)
