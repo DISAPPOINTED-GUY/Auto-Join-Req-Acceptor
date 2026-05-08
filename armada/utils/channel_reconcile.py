@@ -10,9 +10,8 @@ _BOT_USER_ID: int | None = None
 _BOT_USER_ID_LOCK = asyncio.Lock()
 _MARKDOWN_SPECIAL_CHARS = ("\\", "_", "*", "[", "]", "(", ")", "~", "`", ">", "#", "+", "-", "=", "|", "{", "}", ".", "!")
 _OWNER_REMOVAL_MESSAGE = (
-	"⚠️ [Owner](tg://user?id={owner_id}), bot was removed/demoted from *{channel_name}* (`{channel_id}`).\n"
-	"{reason}\n"
-	"Channel has been removed from your active list."
+	"**⚠️ Dear {owner_name}, bot was removed/demoted from **{channel_name}**.\n"
+	"**The bot can no longer approve join requests for this channel unless it's re-added as an admin.**\n"
 )
 
 
@@ -140,11 +139,20 @@ async def cleanup_channel_membership(
 
 	async def _notify_owner(owner_user_id: int) -> None:
 		try:
+			owner_doc = await active_users_collection.find_one(
+				{"user_id": int(owner_user_id)},
+				{"_id": 0, "first_name": 1, "username": 1},
+			)
+			owner_name = str(
+				(owner_doc or {}).get("first_name")
+				or (owner_doc or {}).get("username")
+				or f"User {owner_user_id}"
+			).strip()
 			await safe_send_message(
 				client,
 				int(owner_user_id),
 				_OWNER_REMOVAL_MESSAGE.format(
-					owner_id=int(owner_user_id),
+					owner_name=_escape_md(owner_name),
 					channel_name=channel_name_md,
 					channel_id=channel_id_md,
 					reason=reason_text,

@@ -22,7 +22,7 @@ async def _get_bot_user_id(client) -> int | None:
 		return _BOT_USER_ID
 
 
-@bot.on_chat_member_updated()
+@bot.on_my_chat_member()
 async def lifecycle_watcher(client, update):
 	chat = getattr(update, "chat", None)
 	if not chat:
