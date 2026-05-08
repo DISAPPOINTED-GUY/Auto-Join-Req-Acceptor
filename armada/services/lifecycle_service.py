@@ -18,7 +18,7 @@ from typing import Optional, Dict, Any
 from armada.__init__ import channels_collection, logger
 from armada.database.active_users import remove_channel
 from armada.database.system import decrement_total_channels, decrement_total_groups
-from armada.database.pending_paused import delete_all_pending_users
+from armada.database.pending_paused import clear_channel as delete_all_pending_users
 from armada.utils.message_safe import safe_send_message
 
 
@@ -88,6 +88,7 @@ async def cleanup_channel_state(
 
             # Step 1: Delete pending users queue for this channel
             try:
+                # clear_channel deletes all pending users for a channel
                 await delete_all_pending_users(channel_id)
             except Exception:
                 logger.warning(
