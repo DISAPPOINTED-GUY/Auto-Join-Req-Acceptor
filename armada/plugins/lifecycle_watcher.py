@@ -1,7 +1,7 @@
 import asyncio
 
 from armada.__init__ import bot, channels_collection, logger
-from armada.utils.channel_reconcile import cleanup_channel_membership
+from armada.utils.channel_reconcile import enter_phantom_state, ensure_reconcile_task
 
 
 _BOT_USER_ID: int | None = None
@@ -48,9 +48,11 @@ async def lifecycle_watcher(client, update):
 	if new_status in admin_statuses:
 		return
 
+	await ensure_reconcile_task(client)
+
 	# Only react to removals or demotions.
-	should_cleanup = new_status in {"kicked", "left"} or (old_status in admin_statuses and new_status not in admin_statuses)
-	if not should_cleanup:
+	should_degrade = new_status in {"kicked", "left"} or (old_status in admin_statuses and new_status not in admin_statuses)
+	if not should_degrade:
 		return
 
 	# ⚡ IMMEDIATE LOGGING: Bot status change detected
@@ -71,18 +73,17 @@ async def lifecycle_watcher(client, update):
 	owner_id = (channel_doc or {}).get("owner_id")
 
 	try:
-		await cleanup_channel_membership(
+		await enter_phantom_state(
 			client,
 			channel_id,
 			owner_id=owner_id,
 			channel_doc=channel_doc,
 			chat=chat,
+			reason=f"chat_member_update:{action_type}",
 			notify_owner=True,
-			notify_owner_first=True,
-			notification_reason="Auto-accept is now disabled. Re-add the bot with admin rights to resume.",
 		)
 		logger.info(
-			"[LIFECYCLE] channel=%s action=%s owner=%s result=success",
+			"[LIFECYCLE] channel=%s action=%s owner=%s result=phantom",
 			channel_id,
 			action_type,
 			owner_id,
@@ -95,11 +96,3 @@ async def lifecycle_watcher(client, update):
 			exc_info=True,
 		)
 		return
-
-	# On demotion (admin -> non-admin), bot still remains in chat as member.
-	# Explicitly leave so ownership/control lists don't retain a non-admin chat.
-	if old_status in admin_statuses and new_status not in {"kicked", "left"}:
-		try:
-			await client.leave_chat(channel_id)
-		except Exception:
-			pass

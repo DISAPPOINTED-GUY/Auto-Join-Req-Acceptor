@@ -26,6 +26,7 @@ async def _ensure_indexes() -> None:
 		return
 
 	await channels_collection.create_index("channel_id", unique=True)
+	await channels_collection.create_index("state")
 	_index_ready = True
 
 
@@ -58,6 +59,10 @@ async def upsert_channel(
 			"$set": set_fields,
 			"$setOnInsert": {
 				"channel_id": int(channel_id),
+				"state": "active",
+				"automation_paused": False,
+				"last_successful_access": now,
+				"reconcile_failures": 0,
 				"accepted_count": 0,
 				"milestones_hit": [],
 				"last_logged_milestone": 0,
@@ -99,6 +104,10 @@ async def ensure_channel_record(
 			"$setOnInsert": {
 				"last_updated": now,
 				"channel_id": int(channel_id),
+				"state": "active",
+				"automation_paused": False,
+				"last_successful_access": now,
+				"reconcile_failures": 0,
 				"accepted_count": 0,
 				"milestones_hit": [],
 				"last_logged_milestone": 0,

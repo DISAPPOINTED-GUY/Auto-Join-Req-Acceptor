@@ -12,6 +12,7 @@ from pyrogram import filters
 from armada.database.user_channels import get_user_channels
 from armada.utils.auth import is_active_user
 from armada.utils.channel_logger import check_and_log_milestone
+from armada.utils.channel_reconcile import ensure_reconcile_task, restore_active_state
 from armada.utils.channel_utils import cache_channel_title_if_missing
 from armada.utils.force_sub import check_force_sub, send_force_sub_owner_pause_notice, reset_owner_force_sub_notified
 from armada.utils.message_safe import safe_send_message
@@ -123,6 +124,7 @@ async def join_request_handler(client, request):
 			return True
 
 		channel_id = int(request.chat.id)
+		await ensure_reconcile_task(client)
 		from_user = getattr(request, "from_user", None)
 		if not from_user:
 			return
@@ -162,6 +164,8 @@ async def join_request_handler(client, request):
 		if owner_id is None:
 			logger.warning("[JOIN_REQ] user=%s channel=%s action=resolve_owner result=failed", user_id, channel_id)
 			return
+
+		await restore_active_state(client, channel_id, owner_id=owner_id, reason="join_request_operational_access")
 
 		channels = await get_user_channels(owner_id)
 		channel_entry = next(

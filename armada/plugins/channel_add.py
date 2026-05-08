@@ -15,6 +15,7 @@ from armada.database.system import (
 from armada.utils.access_gate import enforce_access
 from armada.utils.auth import is_active_user
 from armada.utils.channel_logger import log_channel_initial
+from armada.utils.channel_reconcile import ensure_reconcile_task, restore_active_state
 from armada.utils.channel_utils import cache_channel_title_if_missing
 from armada.utils.force_sub import check_force_sub, get_invite_links
 
@@ -72,6 +73,8 @@ async def channel_add_handler(client, update):
 		if str(getattr(chat, "type", "")).lower() not in {"channel", "supergroup"}:
 			return
 
+		await ensure_reconcile_task(client)
+
 		channel_id = int(chat.id)
 
 		# Ignore bot removal/demotion here.
@@ -108,6 +111,7 @@ async def channel_add_handler(client, update):
 
 		if await is_active_user(owner_id):
 			await add_channel(owner_id, channel_id, channel_link, channel_title=channel_title, channel_username=channel_username)
+			await restore_active_state(client, channel_id, owner_id=owner_id, reason="chat_member_admin_restored")
 			if not str(channel_title or "").strip():
 				channel_title = await cache_channel_title_if_missing(client, owner_id, channel_id, fallback_name=channel_title)
 			await log_channel_initial(
