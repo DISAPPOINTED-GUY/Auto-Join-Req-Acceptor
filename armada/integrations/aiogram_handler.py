@@ -44,20 +44,16 @@ async def initialize_aiogram() -> bool:
 		return False
 
 
-async def handle_my_chat_member(update: types.Update) -> None:
+async def handle_my_chat_member(update: types.ChatMemberUpdated) -> None:
 	"""
 	Detect and handle bot removal/demotion.
 	
 	Routes to cleanup_channel_state() for execution.
 	"""
 	try:
-		my_chat_member = update.my_chat_member
-		if not my_chat_member:
-			return
-		
-		old_status = my_chat_member.old_chat_member.status
-		new_status = my_chat_member.new_chat_member.status
-		channel_id = my_chat_member.chat.id
+		old_status = update.old_chat_member.status
+		new_status = update.new_chat_member.status
+		channel_id = update.chat.id
 		
 		# Detect removal or demotion
 		was_admin = old_status in {"administrator", "creator"}
