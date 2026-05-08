@@ -1,4 +1,8 @@
 from datetime import datetime, timezone
+import logging
+
+
+logger = logging.getLogger(__name__)
 
 def _get_collection():
 	from armada.__init__ import active_users_collection
@@ -28,6 +32,14 @@ async def _ensure_user_doc(user_id: int) -> None:
 		{"$setOnInsert": {"user_id": int(user_id), "channels": []}},
 		upsert=True,
 	)
+
+
+async def _convert_to_normal_user(user_id: int) -> None:
+	try:
+		from armada.database.users import add_user
+		await add_user(int(user_id))
+	except Exception as exc:
+		logger.warning("Failed to convert active user %s to normal user: %s", user_id, exc)
 
 
 async def add_channel(
@@ -110,11 +122,7 @@ async def cleanup_user_if_empty(user_id: int):
 	doc = await active_users_collection.find_one({"user_id": int(user_id)})
 
 	if doc and len(doc.get("channels", [])) == 0:
-		try:
-			from armada.database.users import add_user
-			await add_user(int(user_id))
-		except Exception:
-			pass
+		await _convert_to_normal_user(int(user_id))
 		await active_users_collection.delete_one({"user_id": int(user_id)})
 
 
@@ -152,11 +160,7 @@ async def remove_user_if_no_channels(user_id: int) -> None:
 		return
 
 	if not doc.get("channels"):
-		try:
-			from armada.database.users import add_user
-			await add_user(int(user_id))
-		except Exception:
-			pass
+		await _convert_to_normal_user(int(user_id))
 		await active_users_collection.delete_one({"user_id": int(user_id)})
 
 
