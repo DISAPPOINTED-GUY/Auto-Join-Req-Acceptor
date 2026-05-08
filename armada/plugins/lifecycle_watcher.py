@@ -63,12 +63,14 @@ async def lifecycle_watcher(client, update):
 	old_status = str(getattr(old_member, "status", "") or "").lower()
 	new_status = str(getattr(new_member, "status", "") or "").lower()
 
+	admin_statuses = {"administrator", "creator", "owner"}
+
 	# Bot added or promoted: do nothing. Registration is handled by the join flow.
-	if new_status == "administrator":
+	if new_status in admin_statuses:
 		return
 
 	# Only react to removals or demotions.
-	should_cleanup = new_status in {"kicked", "left"} or (old_status == "administrator" and new_status == "member")
+	should_cleanup = new_status in {"kicked", "left"} or (old_status in admin_statuses and new_status not in admin_statuses)
 	if not should_cleanup:
 		return
 
@@ -85,7 +87,9 @@ async def lifecycle_watcher(client, update):
 		logger.warning("[LIFECYCLE] channel=%s action=cleanup result=failed", channel_id, exc_info=True)
 		return
 
-	if new_status == "member" and old_status == "administrator":
+	# On demotion (admin -> non-admin), bot still remains in chat as member.
+	# Explicitly leave so ownership/control lists don't retain a non-admin chat.
+	if old_status in admin_statuses and new_status not in {"kicked", "left"}:
 		try:
 			await client.leave_chat(channel_id)
 		except Exception:

@@ -1,14 +1,26 @@
+import asyncio
+
 from armada.__init__ import LOG_GRP_ID, bot, logger
 from armada.database.channels import get_channel
-from armada.database.system import decrement_total_channels, decrement_total_groups
-from armada.utils.cleanup import cleanup_on_admin_loss
 
 
-def _channel_link(chat, fallback: str) -> str:
-	username = getattr(chat, "username", None)
-	if username:
-		return f"https://t.me/{username}"
-	return fallback
+_BOT_USER_ID: int | None = None
+_BOT_USER_ID_LOCK = asyncio.Lock()
+
+
+async def _get_bot_user_id(client) -> int | None:
+	global _BOT_USER_ID
+	if _BOT_USER_ID:
+		return _BOT_USER_ID
+	async with _BOT_USER_ID_LOCK:
+		if _BOT_USER_ID:
+			return _BOT_USER_ID
+		try:
+			me = await client.get_me()
+			_BOT_USER_ID = int(me.id)
+		except Exception:
+			return None
+	return _BOT_USER_ID
 
 
 @bot.on_chat_member_updated()
@@ -23,7 +35,13 @@ async def admin_loss_watcher(client, update):
 			return
 
 		new_member = getattr(update, "new_chat_member", None)
+		new_member_user = getattr(new_member, "user", None)
 		new_status = str(getattr(new_member, "status", "")).lower()
+		member_user_id = int(getattr(new_member_user, "id", 0)) if new_member_user else 0
+
+		bot_user_id = await _get_bot_user_id(client)
+		if not bot_user_id or member_user_id != int(bot_user_id):
+			return
 
 		if new_status in {"administrator", "creator", "owner"}:
 			return
@@ -37,23 +55,11 @@ async def admin_loss_watcher(client, update):
 		if owner_id is None:
 			return
 
-		await cleanup_on_admin_loss(int(owner_id), channel_id)
-
-		# Decrement channel or group count
-		try:
-			if chat_type and str(chat_type).lower() in {"group", "supergroup"}:
-				await decrement_total_groups()
-			else:
-				await decrement_total_channels()
-		except Exception as exc:
-			logger.warning("Failed to decrement channel/group count: %s", exc)
-
-		channel_link = channel_doc.get("link") or _channel_link(chat, str(channel_id))
 		try:
 			await client.send_message(
 				LOG_GRP_ID,
 				"⚠️ BOT REMOVED FROM CHANNEL\n\n"
-				f"🔗 {channel_link}\n"
+				f"🔗 {channel_doc.get('link') or str(channel_id)}\n"
 				f"👤 Owner: {int(owner_id)}",
 			)
 		except Exception as log_exc:
