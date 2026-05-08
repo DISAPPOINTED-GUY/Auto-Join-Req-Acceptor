@@ -23,6 +23,7 @@ from armada.services import cleanup_channel_state
 _aiogram_bot: Optional[Bot] = None
 _aiogram_dispatcher: Optional[Dispatcher] = None
 _aiogram_task: Optional[asyncio.Task] = None
+_aiogram_started_event: Optional[asyncio.Event] = None
 
 
 async def initialize_aiogram() -> bool:
@@ -105,21 +106,31 @@ async def handle_my_chat_member(update: types.Update) -> None:
 
 async def start_aiogram_polling() -> None:
 	"""Start Aiogram polling in background."""
-	global _aiogram_task
+	global _aiogram_task, _aiogram_started_event
 	
 	if not _aiogram_dispatcher or not _aiogram_bot:
 		logger.error("[AIOGRAM] polling=failed reason=not_initialized")
 		return
+
+	if _aiogram_task and not _aiogram_task.done():
+		logger.info("[AIOGRAM] polling=already_running")
+		return
 	
 	try:
 		logger.info("[AIOGRAM] polling=starting")
-		_aiogram_task = asyncio.create_task(
-			_aiogram_dispatcher.start_polling(
+		_aiogram_started_event = asyncio.Event()
+
+		async def _run_polling() -> None:
+			if _aiogram_started_event:
+				_aiogram_started_event.set()
+			await _aiogram_dispatcher.start_polling(
 				_aiogram_bot,
 				allowed_updates=["my_chat_member"],
-				skip_updates=True
+				skip_updates=False,
 			)
-		)
+
+		_aiogram_task = asyncio.create_task(_run_polling())
+		await _aiogram_started_event.wait()
 		logger.info("[AIOGRAM] polling=started")
 	except Exception as exc:
 		logger.error("[AIOGRAM] polling_failed: %s", exc, exc_info=True)
@@ -127,7 +138,7 @@ async def start_aiogram_polling() -> None:
 
 async def stop_aiogram_polling() -> None:
 	"""Stop Aiogram polling gracefully."""
-	global _aiogram_task
+	global _aiogram_task, _aiogram_started_event
 	
 	try:
 		if _aiogram_task:
@@ -136,6 +147,8 @@ async def stop_aiogram_polling() -> None:
 				await _aiogram_task
 			except asyncio.CancelledError:
 				pass
+		_aiogram_task = None
+		_aiogram_started_event = None
 		logger.info("[AIOGRAM] polling=stopped")
 	except Exception as exc:
 		logger.error("[AIOGRAM] stop_failed: %s", exc, exc_info=True)
