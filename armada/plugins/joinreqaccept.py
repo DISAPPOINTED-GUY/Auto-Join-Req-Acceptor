@@ -430,7 +430,7 @@ async def join_request_handler(client, request):
 				await safe_send_message(
 					client,
 					owner_id,
-					"Auto-accept system activated for your channel.\nJoin requests will now be handled automatically.\nUse /help to explore advanced commands.",
+					"🎉 **Auto-Accept System Activated!** 🎉\n\n 🤖 Join requests will be handled automatically ⚡\n\n💡 **Help Menu:**\n**/help - Explore all features**",
 				)
 			except Exception:
 				pass

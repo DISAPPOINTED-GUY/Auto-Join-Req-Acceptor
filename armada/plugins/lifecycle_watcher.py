@@ -22,7 +22,7 @@ async def _get_bot_user_id(client) -> int | None:
 		return _BOT_USER_ID
 
 
-@bot.on_my_chat_member()
+@bot.on_chat_member_updated()
 async def lifecycle_watcher(client, update):
 	chat = getattr(update, "chat", None)
 	if not chat:
@@ -53,24 +53,47 @@ async def lifecycle_watcher(client, update):
 	if not should_cleanup:
 		return
 
+	# ⚡ IMMEDIATE LOGGING: Bot status change detected
+	action_type = "removal" if new_status in {"kicked", "left"} else "demotion"
+	logger.warning(
+		"[LIFECYCLE] channel=%s action=%s old_status=%s new_status=%s result=detected_immediately",
+		channel_id,
+		action_type,
+		old_status,
+		new_status,
+	)
+
 	channel_doc = await channels_collection.find_one(
 		{"channel_id": channel_id},
 		{"_id": 0},
 	)
 
+	owner_id = (channel_doc or {}).get("owner_id")
+
 	try:
 		await cleanup_channel_membership(
 			client,
 			channel_id,
-			owner_id=(channel_doc or {}).get("owner_id"),
+			owner_id=owner_id,
 			channel_doc=channel_doc,
 			chat=chat,
 			notify_owner=True,
 			notify_owner_first=True,
 			notification_reason="Auto-accept is now disabled. Re-add the bot with admin rights to resume.",
 		)
+		logger.info(
+			"[LIFECYCLE] channel=%s action=%s owner=%s result=success",
+			channel_id,
+			action_type,
+			owner_id,
+		)
 	except Exception:
-		logger.warning("[LIFECYCLE] channel=%s action=cleanup result=failed", channel_id, exc_info=True)
+		logger.error(
+			"[LIFECYCLE] channel=%s action=%s result=failed",
+			channel_id,
+			action_type,
+			exc_info=True,
+		)
 		return
 
 	# On demotion (admin -> non-admin), bot still remains in chat as member.

@@ -136,6 +136,7 @@ async def cleanup_channel_membership(
 	reason_text = _escape_md(str(notification_reason or "Bot is no longer admin in this chat."))
 	channel_name_md = _escape_md(channel_name)
 	channel_id_md = _escape_md(str(channel_id))
+	primary_owner_id = owner_entries[0][0] if owner_entries else None
 
 	async def _notify_owner(owner_user_id: int) -> None:
 		try:
@@ -161,9 +162,8 @@ async def cleanup_channel_membership(
 		except Exception:
 			pass
 
-	if notify_owner and notify_owner_first:
-		for owner_user_id, _entry in owner_entries:
-			await _notify_owner(owner_user_id)
+	if notify_owner and notify_owner_first and primary_owner_id is not None:
+		await _notify_owner(int(primary_owner_id))
 
 	for owner_user_id, _entry in owner_entries:
 		try:
@@ -202,9 +202,8 @@ async def cleanup_channel_membership(
 		except Exception:
 			logger.warning("[RECONCILE] channel=%s action=decrement_stats result=failed", channel_id, exc_info=True)
 
-	if notify_owner and not notify_owner_first:
-		for owner_user_id, _entry in owner_entries:
-			await _notify_owner(owner_user_id)
+	if notify_owner and not notify_owner_first and primary_owner_id is not None:
+		await _notify_owner(int(primary_owner_id))
 
 	return {
 		"channel_id": channel_id,
