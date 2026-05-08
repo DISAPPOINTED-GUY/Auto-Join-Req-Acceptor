@@ -87,6 +87,8 @@ async def lifecycle_watcher(client, update):
 		logger.warning("[LIFECYCLE] channel=%s action=cleanup result=failed", channel_id, exc_info=True)
 		return
 
+	# On demotion (admin -> non-admin), bot still remains in chat as member.
+	# Explicitly leave so ownership/control lists don't retain a non-admin chat.
 	if old_status in admin_statuses and new_status not in {"kicked", "left"}:
 		try:
 			await client.leave_chat(channel_id)

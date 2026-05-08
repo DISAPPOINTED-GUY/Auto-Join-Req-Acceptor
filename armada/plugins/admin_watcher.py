@@ -37,9 +37,10 @@ async def admin_loss_watcher(client, update):
 		new_member = getattr(update, "new_chat_member", None)
 		new_member_user = getattr(new_member, "user", None)
 		new_status = str(getattr(new_member, "status", "")).lower()
+		member_user_id = int(getattr(new_member_user, "id", 0)) if new_member_user else 0
 
 		bot_user_id = await _get_bot_user_id(client)
-		if not bot_user_id or not new_member_user or int(getattr(new_member_user, "id", 0)) != int(bot_user_id):
+		if not bot_user_id or member_user_id != int(bot_user_id):
 			return
 
 		if new_status in {"administrator", "creator", "owner"}:

@@ -40,7 +40,11 @@ async def _convert_to_normal_user(user_id: int) -> None:
 	try:
 		await add_user(int(user_id))
 	except Exception as exc:
-		logger.warning("Failed to convert active user %s to normal user: %s", user_id, exc)
+		logger.warning(
+			"Failed to convert active user %s to normal user before active cleanup; active record will still be removed: %s",
+			user_id,
+			exc,
+		)
 
 
 async def add_channel(
