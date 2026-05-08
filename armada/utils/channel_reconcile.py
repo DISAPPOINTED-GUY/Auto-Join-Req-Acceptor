@@ -15,6 +15,7 @@ _OWNER_REMOVAL_MESSAGE = (
 )
 
 
+
 def _escape_md(text: str) -> str:
 	escaped = str(text or "")
 	for char in _MARKDOWN_SPECIAL_CHARS:
