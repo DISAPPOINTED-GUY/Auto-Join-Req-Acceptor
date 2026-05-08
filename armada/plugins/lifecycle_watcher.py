@@ -20,7 +20,7 @@ async def _get_bot_user_id(client) -> int | None:
 			_BOT_USER_ID = int(me.id)
 		except Exception:
 			return None
-	return _BOT_USER_ID
+		return _BOT_USER_ID
 
 
 async def _channel_display_name(chat, channel_doc: dict) -> str:
@@ -78,9 +78,9 @@ async def lifecycle_watcher(client, update):
 
 	new_member = getattr(update, "new_chat_member", None)
 	new_member_user = getattr(new_member, "user", None)
-	member_user_id = int(getattr(new_member_user, "id", 0)) if new_member_user else 0
+	member_user_id = int(getattr(new_member_user, "id", 0)) if new_member_user else None
 	bot_user_id = await _get_bot_user_id(client)
-	if not bot_user_id or member_user_id != int(bot_user_id):
+	if not bot_user_id or member_user_id is None or member_user_id != bot_user_id:
 		return
 
 	channel_id = int(getattr(chat, "id", 0) or 0)
