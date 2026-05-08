@@ -6,6 +6,23 @@ from armada.database.system import decrement_total_channels, decrement_total_gro
 from armada.utils.message_safe import safe_send_message
 
 
+_BOT_USER_ID: int | None = None
+_BOT_USER_ID_LOCK = asyncio.Lock()
+
+
+async def _get_bot_user_id(client) -> int | None:
+	global _BOT_USER_ID
+	async with _BOT_USER_ID_LOCK:
+		if _BOT_USER_ID:
+			return _BOT_USER_ID
+		try:
+			me = await client.get_me()
+			_BOT_USER_ID = int(me.id)
+		except Exception:
+			return None
+	return _BOT_USER_ID
+
+
 async def _channel_display_name(chat, channel_doc: dict) -> str:
 	channel_title = str(channel_doc.get("channel_title") or "").strip()
 	if channel_title:
@@ -102,21 +119,3 @@ async def lifecycle_watcher(client, update):
 			await client.leave_chat(channel_id)
 		except Exception:
 			pass
-_BOT_USER_ID: int | None = None
-_BOT_USER_ID_LOCK = asyncio.Lock()
-
-
-async def _get_bot_user_id(client) -> int | None:
-	global _BOT_USER_ID
-	if _BOT_USER_ID:
-		return _BOT_USER_ID
-	async with _BOT_USER_ID_LOCK:
-		if _BOT_USER_ID:
-			return _BOT_USER_ID
-		try:
-			me = await client.get_me()
-			_BOT_USER_ID = int(me.id)
-		except Exception:
-			return None
-	return _BOT_USER_ID
-
