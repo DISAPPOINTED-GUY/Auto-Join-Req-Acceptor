@@ -19,6 +19,7 @@ async def _get_bot_user_id(client) -> int | None:
 			me = await client.get_me()
 			_BOT_USER_ID = int(me.id)
 		except Exception:
+			logger.warning("[LIFECYCLE] action=get_bot_user_id result=failed", exc_info=True)
 			return None
 		return _BOT_USER_ID
 
