@@ -1,16 +1,5 @@
 from armada.__init__ import LOG_GRP_ID, bot, logger
 from armada.database.channels import get_channel
-from armada.database.system import decrement_total_channels, decrement_total_groups
-from armada.utils.cleanup import cleanup_on_admin_loss
-
-
-def _channel_link(chat, fallback: str) -> str:
-	username = getattr(chat, "username", None)
-	if username:
-		return f"https://t.me/{username}"
-	return fallback
-
-
 @bot.on_chat_member_updated()
 async def admin_loss_watcher(client, update):
 	try:
@@ -23,7 +12,12 @@ async def admin_loss_watcher(client, update):
 			return
 
 		new_member = getattr(update, "new_chat_member", None)
+		new_member_user = getattr(new_member, "user", None)
 		new_status = str(getattr(new_member, "status", "")).lower()
+
+		me = await client.get_me()
+		if not new_member_user or int(getattr(new_member_user, "id", 0)) != int(me.id):
+			return
 
 		if new_status in {"administrator", "creator", "owner"}:
 			return
@@ -37,23 +31,11 @@ async def admin_loss_watcher(client, update):
 		if owner_id is None:
 			return
 
-		await cleanup_on_admin_loss(int(owner_id), channel_id)
-
-		# Decrement channel or group count
-		try:
-			if chat_type and str(chat_type).lower() in {"group", "supergroup"}:
-				await decrement_total_groups()
-			else:
-				await decrement_total_channels()
-		except Exception as exc:
-			logger.warning("Failed to decrement channel/group count: %s", exc)
-
-		channel_link = channel_doc.get("link") or _channel_link(chat, str(channel_id))
 		try:
 			await client.send_message(
 				LOG_GRP_ID,
 				"⚠️ BOT REMOVED FROM CHANNEL\n\n"
-				f"🔗 {channel_link}\n"
+				f"🔗 {channel_doc.get('link') or str(channel_id)}\n"
 				f"👤 Owner: {int(owner_id)}",
 			)
 		except Exception as log_exc:

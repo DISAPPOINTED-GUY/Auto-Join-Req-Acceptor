@@ -2,7 +2,7 @@ import asyncio
 
 from armada.__init__ import InlineKeyboardButton, InlineKeyboardMarkup, bot, filters, logger
 from armada.database.active_users import add_channel
-from armada.database.channels import get_channel, ensure_channel_record
+from armada.database.channels import ensure_channel_record
 from armada.database.pending_channels import (
 	delete_pending_channel,
 	get_pending_channel,
@@ -11,8 +11,6 @@ from armada.database.pending_channels import (
 from armada.database.system import (
 	increment_total_channels,
 	increment_total_groups,
-	decrement_total_channels,
-	decrement_total_groups,
 )
 from armada.utils.access_gate import enforce_access
 from armada.utils.auth import is_active_user
@@ -76,9 +74,9 @@ async def channel_add_handler(client, update):
 
 		channel_id = int(chat.id)
 
-		# ── Bot removal / demotion ──────────────────────────────────────────────
-		# Detect when the bot itself is removed or demoted and decrement the
-		# global channel/group count so stats stay accurate.
+		# Ignore bot removal/demotion here.
+		# Dedicated cleanup (remove channel, decrement counters, owner notify) is
+		# handled centrally by lifecycle_watcher via my_chat_member updates.
 		new_member_user = getattr(new_chat_member, "user", None)
 		bot_user_id = await _get_bot_user_id(client)
 		if (
@@ -88,19 +86,7 @@ async def channel_add_handler(client, update):
 			and old_status in {"administrator", "creator", "owner"}
 			and new_status not in {"administrator", "creator", "owner"}
 		):
-			ch_doc = await get_channel(channel_id)
-			if ch_doc:
-				stored_type = str(ch_doc.get("chat_type", "channel")).lower()
-				try:
-					if stored_type in {"group", "supergroup"}:
-						await decrement_total_groups()
-					else:
-						await decrement_total_channels()
-					logger.info("[CHANNEL_REMOVE] channel=%s type=%s action=decrement_count", channel_id, stored_type)
-				except Exception as exc:
-					logger.warning("Failed to decrement channel/group count on bot removal: %s", exc)
 			return
-		# ───────────────────────────────────────────────────────────────────────
 
 		if new_status not in {"administrator", "creator", "owner"}:
 			return

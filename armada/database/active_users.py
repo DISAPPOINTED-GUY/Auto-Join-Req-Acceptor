@@ -110,6 +110,11 @@ async def cleanup_user_if_empty(user_id: int):
 	doc = await active_users_collection.find_one({"user_id": int(user_id)})
 
 	if doc and len(doc.get("channels", [])) == 0:
+		try:
+			from armada.database.users import add_user
+			await add_user(int(user_id))
+		except Exception:
+			pass
 		await active_users_collection.delete_one({"user_id": int(user_id)})
 
 
@@ -147,6 +152,11 @@ async def remove_user_if_no_channels(user_id: int) -> None:
 		return
 
 	if not doc.get("channels"):
+		try:
+			from armada.database.users import add_user
+			await add_user(int(user_id))
+		except Exception:
+			pass
 		await active_users_collection.delete_one({"user_id": int(user_id)})
 
 
@@ -172,4 +182,3 @@ async def set_user_notifications_enabled(user_id: int, enabled: bool) -> None:
 		{"$set": {"notifications_enabled": bool(enabled)}},
 		upsert=False,
 	)
-
