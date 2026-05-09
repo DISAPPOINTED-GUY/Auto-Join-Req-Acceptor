@@ -163,6 +163,113 @@ def format_global_stats(data) -> str:
 	)
 
 
+def format_total_bot_stats(data) -> str:
+	data = data or {}
+	total_users = _as_int(data.get("total_users", 0))
+	active_users = _as_int(data.get("active_users", 0))
+	connected = _as_int(data.get("connected", 0))
+	total_channels = _as_int(data.get("total_channels", 0))
+	total_groups = _as_int(data.get("total_groups", 0))
+	active = _as_int(data.get("active", 0))
+	phantoms = _as_int(data.get("phantoms", 0))
+	ghosted = _as_int(data.get("ghosted", 0))
+	survival_rate = float(data.get("survival_rate", 0.0) or 0.0)
+	total_accepted = _as_int(data.get("total_accepted", 0))
+	uptime = _format_duration(_as_int(data.get("uptime", 0)))
+	return "\n".join(
+		[
+			"**⚙️ ARMADA SYSTEM STATS**",
+			"",
+			f"**👤 Total Users: {total_users:,}**",
+			f"**⚡ Active Users: {active_users:,}**",
+			"",
+			f"**🌐 Connected: {connected:,}**",
+			f"**📢 Channels: {total_channels:,}**",
+			f"**👥 Groups: {total_groups:,}**",
+			"",
+			f"**🫧 Active: {active:,}**",
+			f"**👻 Phantoms: {phantoms:,}**",
+			f"**☠️ Ghosted: {ghosted:,}**",
+			"",
+			f"**📈 Survival Rate: {survival_rate:.2f}%**",
+			"",
+			f"**⚙️ Total Accepted: {total_accepted:,}**",
+			"",
+			f"**⏱ Uptime: {uptime}**",
+		]
+	)
+
+
+def format_user_stats_panel(data) -> str:
+	data = data or {}
+	total_users = _as_int(data.get("total_users", 0))
+	total_emperors = _as_int(data.get("total_emperors", 0))
+	normal_users = _as_int(data.get("normal_users", 0))
+	active_users = _as_int(data.get("active_users", 0))
+	total_messaged_users = _as_int(data.get("total_messaged_users", 0))
+	total_pending_users = _as_int(data.get("total_pending_users", 0))
+	conversion_rate = float(data.get("conversion_rate", 0.0) or 0.0)
+	return "\n".join(
+		[
+			"**👤 USER STATS**",
+			"",
+			f"**👑 Emperors: {total_emperors:,}**",
+			f"**📊 Normal Users: {normal_users:,}**",
+			f"**🔥 Active Users: {active_users:,}**",
+			"",
+			f"**✉️ Messaged Users: {total_messaged_users:,}**",
+			f"**📩 Pending Users: {total_pending_users:,}**",
+			f"**📈 Conversion Rate: {_format_float(conversion_rate * 100)}%**",
+			"",
+			f"**👥 Total Users: {total_users:,}**",
+		]
+	)
+
+
+def format_channel_lifecycle_stats(data) -> str:
+	data = data or {}
+	connected = _as_int(data.get("connected", 0))
+	active = _as_int(data.get("active", 0))
+	phantoms = _as_int(data.get("phantoms", 0))
+	ghosted = _as_int(data.get("ghosted", 0))
+	survival_rate = float(data.get("survival_rate", 0.0) or 0.0)
+	return "\n".join(
+		[
+			"**📡 CHANNEL STATS**",
+			"",
+			f"**🌐 Connected Channels: {connected:,}**",
+			"",
+			f"**🫧 Active: {active:,}**",
+			f"**👻 Phantoms: {phantoms:,}**",
+			f"**☠️ Ghosted: {ghosted:,}**",
+			"",
+			f"**📈 Survival Rate: {survival_rate:.2f}%**",
+		]
+	)
+
+
+def format_group_lifecycle_stats(data) -> str:
+	data = data or {}
+	connected = _as_int(data.get("connected", 0))
+	active = _as_int(data.get("active", 0))
+	phantoms = _as_int(data.get("phantoms", 0))
+	ghosted = _as_int(data.get("ghosted", 0))
+	survival_rate = float(data.get("survival_rate", 0.0) or 0.0)
+	return "\n".join(
+		[
+			"**👥 GROUP STATS**",
+			"",
+			f"**🌐 Connected Groups: {connected:,}**",
+			"",
+			f"**🫧 Active: {active:,}**",
+			f"**👻 Phantoms: {phantoms:,}**",
+			f"**☠️ Ghosted: {ghosted:,}**",
+			"",
+			f"**📈 Survival Rate: {survival_rate:.2f}%**",
+		]
+	)
+
+
 def format_channel_log(data) -> str:
 	data = data or {}
 	channel_id = data.get("channel_id", "Unknown")

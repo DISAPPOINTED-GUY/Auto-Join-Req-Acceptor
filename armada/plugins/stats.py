@@ -49,12 +49,13 @@ async def stats_command(client, message):
     # EMPEROR FLOW → SHOW OPTIONS
     keyboard = InlineKeyboardMarkup(
         [
-            [InlineKeyboardButton("📊 Bot Stats", callback_data="stats:global")],
+            [InlineKeyboardButton("🤖 Bot Stats", callback_data="stats:bot_overview")],
             [InlineKeyboardButton("📡 Personal Channel Stats", callback_data="stats:personal")],
+            [InlineKeyboardButton("❌ Close", callback_data="close")],
         ]
     )
 
     await message.reply(
-        "👑 Choose your stats view:",
+        "⚙️ **ARMADA INTERFACE**\n\nChoose a stats panel below.",
         reply_markup=keyboard
     )
