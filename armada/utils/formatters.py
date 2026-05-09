@@ -270,7 +270,7 @@ def format_group_lifecycle_stats(data) -> str:
 	)
 
 
-
+def format_channel_log(data) -> str:
 	data = data or {}
 	channel_id = data.get("channel_id", "Unknown")
 	link = data.get("channel_link") or data.get("link") or "N/A"
