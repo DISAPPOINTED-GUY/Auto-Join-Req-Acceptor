@@ -99,7 +99,7 @@ async def get_global_stats() -> dict:
 
 
 def _make_lifecycle_stats(state_counts: dict) -> dict:
-	"""Derive connected/active/phantoms/ghosted/survival_rate from a state→count mapping."""
+	"""Derive connected/active/phantoms/ghosted/survival_rate from a state->count mapping."""
 	active = int(state_counts.get(_LIFECYCLE_ACTIVE, 0))
 	phantoms = int(state_counts.get(_LIFECYCLE_PHANTOM, 0))
 	ghosted = int(state_counts.get(_LIFECYCLE_GHOSTED, 0))

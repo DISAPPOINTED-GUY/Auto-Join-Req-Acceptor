@@ -356,7 +356,7 @@ async def stats_main_callback(client, callback_query):
 
 @bot.on_callback_query(filters.regex("^stats:global$"))
 async def stats_global_callback(client, callback_query):
-    # Legacy entry point — redirects to Total Bot Stats panel for backward compat.
+    # Legacy entry point — redirects to Total Bot Stats panel for backward compatibility.
     if not await enforce_access(client, callback_query):
         return
 
