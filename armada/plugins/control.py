@@ -117,7 +117,13 @@ async def _clear_accept_state(user_id: int) -> None:
 
 async def _get_normalized_user_channels(client, user_id: int) -> list[dict]:
 	raw_channels = await get_user_channels_data(int(user_id))
+	logger.info(
+		"[CONTROL_DEBUG] stage=channel_query user=%s total=%s",
+		user_id,
+		len(raw_channels or []),
+	)
 	channels = []
+	excluded = []
 	for channel in raw_channels or []:
 		if not isinstance(channel, dict):
 			continue
@@ -125,6 +131,15 @@ async def _get_normalized_user_channels(client, user_id: int) -> list[dict]:
 		try:
 			channel_id = int(channel.get("channel_id"))
 		except (TypeError, ValueError):
+			continue
+
+		status = str(
+			channel.get("lifecycle_state")
+			or channel.get("status")
+			or "active"
+		).lower()
+		if status in {"phantom", "ghosted"}:
+			excluded.append((channel_id, status))
 			continue
 
 		channel_name = str(channel.get("channel_title") or "").strip() or None
@@ -152,6 +167,13 @@ async def _get_normalized_user_channels(client, user_id: int) -> list[dict]:
 
 		channels.append({"channel_id": channel_id, "name": channel_name})
 
+	logger.info(
+		"[CONTROL_DEBUG] stage=active_filter user=%s included=%s excluded=%s excluded_details=%s",
+		user_id,
+		len(channels),
+		len(excluded),
+		excluded,
+	)
 	return channels
 
 

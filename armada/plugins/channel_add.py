@@ -24,6 +24,12 @@ _BOT_USER_ID: int | None = None
 _BOT_USER_ID_LOCK = asyncio.Lock()
 
 
+def _status_text(member) -> str:
+	raw = getattr(member, "status", None)
+	value = getattr(raw, "value", raw)
+	return str(value or "").lower()
+
+
 async def _get_bot_user_id(client) -> int | None:
 	global _BOT_USER_ID
 	if _BOT_USER_ID:
@@ -64,9 +70,15 @@ async def channel_add_handler(client, update):
 		from_user = getattr(update, "from_user", None)
 		old_chat_member = getattr(update, "old_chat_member", None)
 		new_chat_member = getattr(update, "new_chat_member", None)
-		old_status = str(getattr(old_chat_member, "status", "")).lower()
-		new_status = str(getattr(new_chat_member, "status", "")).lower()
+		old_status = _status_text(old_chat_member)
+		new_status = _status_text(new_chat_member)
 		chat_type = str(getattr(chat, "type", "")).lower() or None
+		logger.info(
+			"[CHANNEL_ADD_DEBUG] stage=update_received chat=%s old_status=%s new_status=%s",
+			getattr(chat, "id", None),
+			old_status,
+			new_status,
+		)
 
 		if not chat or not from_user:
 			return
