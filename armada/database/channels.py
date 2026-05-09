@@ -26,6 +26,7 @@ async def _ensure_indexes() -> None:
 		return
 
 	await channels_collection.create_index("channel_id", unique=True)
+	await channels_collection.create_index([("lifecycle.state", 1), ("lifecycle.next_reconcile_at", 1)])
 	_index_ready = True
 
 

@@ -111,8 +111,8 @@ async def increment_accept(user_id: int, channel_id: int) -> None:
 
 async def set_status(user_id: int, channel_id: int, status: str) -> None:
 	await _ensure_user_doc(user_id)
-	if status not in {"active", "paused"}:
-		raise ValueError("status must be 'active' or 'paused'")
+	if status not in {"active", "paused", "phantom", "ghosted"}:
+		raise ValueError("status must be one of: active, paused, phantom, ghosted")
 
 	active_users_collection = _get_collection()
 	await active_users_collection.update_one(

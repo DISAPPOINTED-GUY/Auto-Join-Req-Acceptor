@@ -14,6 +14,7 @@ from armada.utils.auth import is_active_user
 from armada.utils.channel_logger import check_and_log_milestone
 from armada.utils.channel_utils import cache_channel_title_if_missing
 from armada.utils.force_sub import check_force_sub, send_force_sub_owner_pause_notice, reset_owner_force_sub_notified
+from armada.utils.channel_reconcile import ensure_reconcile_worker
 from armada.utils.message_safe import safe_send_message
 from armada.plugins.start import send_start_ui
 from pyrogram.errors import PeerIdInvalid
@@ -112,6 +113,7 @@ def _extract_channel_metadata(chat, request):
 @bot.on_chat_join_request()
 async def join_request_handler(client, request):
 	try:
+		await ensure_reconcile_worker(client)
 		primary_message_sent = False
 
 		async def _send_primary_message(send_action):
@@ -292,9 +294,9 @@ async def join_request_handler(client, request):
 			)
 
 		status = str(channel_entry.get("status", "active")).lower()
-		paused = status == "paused"
+		paused = status != "active"
 		logger.warning("JOIN_REQUEST: user=%s channel=%s paused=%s", user_id, channel_id, paused)
-		if status == "paused":
+		if status != "active":
 			await add_pending_user(channel_id, user_id)
 			logger.warning("PENDING ADD: user=%s channel=%s", user_id, channel_id)
 			logger.info("[PAUSE_QUEUE] user=%s channel=%s action=store", user_id, channel_id)

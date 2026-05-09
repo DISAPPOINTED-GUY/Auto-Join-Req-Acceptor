@@ -401,6 +401,15 @@ async def control_channel_callback(client, callback_query):
 		# Idempotent: check current state before writing
 		current = await get_channel_status(int(user.id), channel_id)
 		close_kb = InlineKeyboardMarkup([[InlineKeyboardButton("Close", callback_data="close")]])
+		if current in {"phantom", "ghosted"}:
+			await _safe_update_message(
+				client,
+				callback_query.message,
+				f"⚠️ {channel_name} is lifecycle-degraded ({current}).\\nAutomation remains paused until access is restored.",
+				reply_markup=close_kb,
+			)
+			await callback_query.answer()
+			return
 		if current == "paused":
 			await _safe_update_message(
 				client,
@@ -424,6 +433,15 @@ async def control_channel_callback(client, callback_query):
 		# Idempotent: check current state before writing
 		current = await get_channel_status(int(user.id), channel_id)
 		close_kb = InlineKeyboardMarkup([[InlineKeyboardButton("Close", callback_data="close")]])
+		if current in {"phantom", "ghosted"}:
+			await _safe_update_message(
+				client,
+				callback_query.message,
+				f"⚠️ {channel_name} is lifecycle-degraded ({current}).\\nIt will auto-resume after reconciliation confirms admin access.",
+				reply_markup=close_kb,
+			)
+			await callback_query.answer()
+			return
 		if current == "active":
 			await _safe_update_message(
 				client,
@@ -519,6 +537,12 @@ async def pause_command(client, message):
 	# Idempotent update: check current state first
 	current = await get_channel_status(user_id, channel_id)
 	close_kb = InlineKeyboardMarkup([[InlineKeyboardButton("Close", callback_data="close")]])
+	if current in {"phantom", "ghosted"}:
+		await message.reply(
+			f"⚠️ {channel_name} is lifecycle-degraded ({current}).\nAutomation remains paused until access is restored.",
+			reply_markup=close_kb,
+		)
+		return
 	if current == "paused":
 		await message.reply(f"**{channel_name}: is already paused⛔**", reply_markup=close_kb)
 		return
@@ -560,6 +584,12 @@ async def resume_command(client, message):
 	# Idempotent update: check current state first
 	current = await get_channel_status(user_id, channel_id)
 	close_kb = InlineKeyboardMarkup([[InlineKeyboardButton("Close", callback_data="close")]])
+	if current in {"phantom", "ghosted"}:
+		await message.reply(
+			f"⚠️ {channel_name} is lifecycle-degraded ({current}).\nIt will auto-resume after reconciliation confirms admin access.",
+			reply_markup=close_kb,
+		)
+		return
 	if current == "active":
 		await message.reply(f"**{channel_name}: is already active✅**", reply_markup=close_kb)
 		return
