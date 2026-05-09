@@ -3,14 +3,14 @@ from armada.utils.auth import is_active_user, is_emperor
 from armada.utils.access_gate import enforce_access
 from armada.utils.channel_notifications import get_channel_notification, set_channel_notification
 from armada.utils.force_sub import check_force_sub, clear_force_sub_prompt, get_unjoined_channels, get_invite_links
-from armada.utils.stats_helper import get_global_stats, get_user_stats
+from armada.utils.stats_helper import get_global_stats, get_user_stats, get_total_bot_stats, get_channel_lifecycle_stats, get_group_lifecycle_stats
 from armada.database.pending_paused import update_last_ping_time, get_pending_users, can_ping_again
 from armada.database.channels import get_channel, increment_channel_accept_count
 from armada.database.active_users import increment_accept, get_user_notifications_enabled, set_user_notifications_enabled
 from armada.database.system import increment_total_accepted
 from armada.database.users import add_user
 from armada.utils.channel_logger import check_and_log_milestone
-from armada.utils.formatters import format_global_stats, format_user_stats, format_single_channel_stats
+from armada.utils.formatters import format_global_stats, format_user_stats, format_single_channel_stats, format_total_bot_stats, format_user_stats_panel, format_channel_lifecycle_stats, format_group_lifecycle_stats
 from armada.database.users import update_last_active
 from armada.database.user_channels import get_user_channels
 from armada.resources.texts.others import *
@@ -52,14 +52,41 @@ def _help_others_back_keyboard() -> InlineKeyboardMarkup:
 
 
 def _stats_back_keyboard() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data="stats")]])
+    return InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="stats")]])
 
 
 def _stats_emperor_options_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         [
-            [InlineKeyboardButton("📊 Bot Stats", callback_data="stats:global")],
+            [InlineKeyboardButton("🤖 Bot Stats", callback_data="stats:bot_overview")],
             [InlineKeyboardButton("📡 Personal Channel Stats", callback_data="stats:personal")],
+            [InlineKeyboardButton("❌ Close", callback_data="close")],
+        ]
+    )
+
+
+def _stats_bot_overview_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        [
+            [InlineKeyboardButton("📊 Total Bot Stats", callback_data="stats:total")],
+            [InlineKeyboardButton("👤 User Stats", callback_data="stats:users")],
+            [InlineKeyboardButton("📡 Channel Stats", callback_data="stats:channels")],
+            [InlineKeyboardButton("👥 Group Stats", callback_data="stats:groups")],
+            [
+                InlineKeyboardButton("⬅️ Back", callback_data="stats"),
+                InlineKeyboardButton("❌ Close", callback_data="close"),
+            ],
+        ]
+    )
+
+
+def _stats_panel_back_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        [
+            [
+                InlineKeyboardButton("⬅️ Back", callback_data="stats:bot_overview"),
+                InlineKeyboardButton("❌ Close", callback_data="close"),
+            ]
         ]
     )
 
@@ -308,7 +335,7 @@ async def stats_main_callback(client, callback_query):
     if await is_emperor(user_id):
         await _replace_help_message(
             callback_query,
-            "👑 Choose your stats view:",
+            "⚙️ **ARMADA INTERFACE**\n\nChoose a stats panel below.",
             reply_markup=_stats_emperor_options_keyboard(),
         )
         await callback_query.answer()
@@ -329,6 +356,63 @@ async def stats_main_callback(client, callback_query):
 
 @bot.on_callback_query(filters.regex("^stats:global$"))
 async def stats_global_callback(client, callback_query):
+    # Legacy entry point — redirects to Total Bot Stats panel for backward compat.
+    if not await enforce_access(client, callback_query):
+        return
+
+    user = getattr(callback_query, "from_user", None)
+    if not user or not await is_emperor(int(user.id)):
+        await callback_query.answer("Unauthorized", show_alert=True)
+        return
+
+    total_stats = await get_total_bot_stats()
+    await _replace_help_message(
+        callback_query,
+        format_total_bot_stats(total_stats),
+        reply_markup=_stats_panel_back_keyboard(),
+    )
+    await callback_query.answer()
+
+
+@bot.on_callback_query(filters.regex("^stats:bot_overview$"))
+async def stats_bot_overview_callback(client, callback_query):
+    if not await enforce_access(client, callback_query):
+        return
+
+    user = getattr(callback_query, "from_user", None)
+    if not user or not await is_emperor(int(user.id)):
+        await callback_query.answer("Unauthorized", show_alert=True)
+        return
+
+    await _replace_help_message(
+        callback_query,
+        "⚡ **ARMADA OVERVIEW**\n\nChoose a stats section.",
+        reply_markup=_stats_bot_overview_keyboard(),
+    )
+    await callback_query.answer()
+
+
+@bot.on_callback_query(filters.regex("^stats:total$"))
+async def stats_total_callback(client, callback_query):
+    if not await enforce_access(client, callback_query):
+        return
+
+    user = getattr(callback_query, "from_user", None)
+    if not user or not await is_emperor(int(user.id)):
+        await callback_query.answer("Unauthorized", show_alert=True)
+        return
+
+    total_stats = await get_total_bot_stats()
+    await _replace_help_message(
+        callback_query,
+        format_total_bot_stats(total_stats),
+        reply_markup=_stats_panel_back_keyboard(),
+    )
+    await callback_query.answer()
+
+
+@bot.on_callback_query(filters.regex("^stats:users$"))
+async def stats_users_callback(client, callback_query):
     if not await enforce_access(client, callback_query):
         return
 
@@ -340,8 +424,46 @@ async def stats_global_callback(client, callback_query):
     global_stats = await get_global_stats()
     await _replace_help_message(
         callback_query,
-        GLOBAL_STATS_HEADER + format_global_stats(global_stats),
-        reply_markup=_stats_back_keyboard()
+        format_user_stats_panel(global_stats),
+        reply_markup=_stats_panel_back_keyboard(),
+    )
+    await callback_query.answer()
+
+
+@bot.on_callback_query(filters.regex("^stats:channels$"))
+async def stats_channels_callback(client, callback_query):
+    if not await enforce_access(client, callback_query):
+        return
+
+    user = getattr(callback_query, "from_user", None)
+    if not user or not await is_emperor(int(user.id)):
+        await callback_query.answer("Unauthorized", show_alert=True)
+        return
+
+    chan_stats = await get_channel_lifecycle_stats()
+    await _replace_help_message(
+        callback_query,
+        format_channel_lifecycle_stats(chan_stats),
+        reply_markup=_stats_panel_back_keyboard(),
+    )
+    await callback_query.answer()
+
+
+@bot.on_callback_query(filters.regex("^stats:groups$"))
+async def stats_groups_callback(client, callback_query):
+    if not await enforce_access(client, callback_query):
+        return
+
+    user = getattr(callback_query, "from_user", None)
+    if not user or not await is_emperor(int(user.id)):
+        await callback_query.answer("Unauthorized", show_alert=True)
+        return
+
+    grp_stats = await get_group_lifecycle_stats()
+    await _replace_help_message(
+        callback_query,
+        format_group_lifecycle_stats(grp_stats),
+        reply_markup=_stats_panel_back_keyboard(),
     )
     await callback_query.answer()
 
