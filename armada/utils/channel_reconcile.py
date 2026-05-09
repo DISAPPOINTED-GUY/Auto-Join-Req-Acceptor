@@ -1,256 +1,576 @@
 import asyncio
+from datetime import datetime, timedelta, timezone
+from html import escape
+
+from pyrogram.enums import ParseMode
+from pyrogram.errors import ChannelInvalid, ChannelPrivate, ChatAdminRequired, PeerIdInvalid, UserNotParticipant
 
 from armada.__init__ import active_users_collection, channels_collection, logger
-from armada.database.active_users import remove_channel
+from armada.database.pending_paused import clear_channel as clear_pending_queue
 from armada.database.system import decrement_total_channels, decrement_total_groups
-from armada.utils.message_safe import safe_send_message
 
+
+ACTIVE_STATE = "active"
+PHANTOM_STATE = "phantom"
+GHOSTED_STATE = "ghosted"
+
+_RECONCILE_BACKOFF_SECONDS = (600, 3600, 21600, 86400)
+_RECONCILE_WORKER_SLEEP_SECONDS = 60
+_RECONCILE_BATCH_LIMIT = 25
+_GHOST_PHANTOM_MIN_AGE = timedelta(days=7)
+_GHOST_FAILURE_MIN = 4
+_HARD_CLEANUP_GHOST_MIN_AGE = timedelta(days=14)
+_HARD_CLEANUP_FAILURE_MIN = 6
 
 _BOT_USER_ID: int | None = None
 _BOT_USER_ID_LOCK = asyncio.Lock()
-_MARKDOWN_SPECIAL_CHARS = ("\\", "_", "*", "[", "]", "(", ")", "~", "`", ">", "#", "+", "-", "=", "|", "{", "}", ".", "!")
-_OWNER_REMOVAL_MESSAGE = (
-	"**⚠️ Dear {owner_name}, bot was removed/demoted from **{channel_name}**.\n"
-	"**The bot can no longer approve join requests for this channel unless it's re-added as an admin.**\n"
-)
+_RECONCILE_TASK: asyncio.Task | None = None
+_RECONCILE_TASK_LOCK = asyncio.Lock()
 
 
-def _escape_md(text: str) -> str:
-	escaped = str(text or "")
-	for char in _MARKDOWN_SPECIAL_CHARS:
-		escaped = escaped.replace(char, f"\\{char}")
-	return escaped
+async def _ensure_lifecycle_indexes() -> None:
+    await channels_collection.create_index([("lifecycle.state", 1), ("lifecycle.next_reconcile_at", 1)])
+
+
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _next_reconcile_delay_seconds(reconcile_failures: int) -> int:
+    failures = max(0, int(reconcile_failures))
+    idx = min(failures, len(_RECONCILE_BACKOFF_SECONDS) - 1)
+    return int(_RECONCILE_BACKOFF_SECONDS[idx])
 
 
 async def _get_bot_user_id(client) -> int | None:
-	global _BOT_USER_ID
-	if _BOT_USER_ID is not None:
-		return _BOT_USER_ID
+    global _BOT_USER_ID
+    if _BOT_USER_ID is not None:
+        return _BOT_USER_ID
 
-	async with _BOT_USER_ID_LOCK:
-		if _BOT_USER_ID is not None:
-			return _BOT_USER_ID
-		try:
-			me = await client.get_me()
-			_BOT_USER_ID = int(me.id)
-		except Exception:
-			logger.warning("[RECONCILE] action=get_bot_user_id result=failed", exc_info=True)
-			return None
-		return _BOT_USER_ID
-
-
-def _channel_display_name(chat, channel_doc: dict | None, channel_entry: dict | None) -> str:
-	channel_title = str((channel_doc or {}).get("channel_title") or "").strip()
-	if channel_title:
-		return channel_title
-
-	entry_title = str((channel_entry or {}).get("channel_title") or "").strip()
-	if entry_title:
-		return entry_title
-
-	chat_title = str(getattr(chat, "title", "") or "").strip()
-	if chat_title:
-		return chat_title
-
-	channel_username = str((channel_doc or {}).get("channel_username") or "").strip()
-	if channel_username:
-		return f"@{channel_username}" if not channel_username.startswith("@") else channel_username
-
-	entry_username = str((channel_entry or {}).get("channel_username") or "").strip()
-	if entry_username:
-		return f"@{entry_username}" if not entry_username.startswith("@") else entry_username
-
-	chat_username = str(getattr(chat, "username", "") or "").strip()
-	if chat_username:
-		return f"@{chat_username}" if not chat_username.startswith("@") else chat_username
-
-	return "this channel"
+    async with _BOT_USER_ID_LOCK:
+        if _BOT_USER_ID is not None:
+            return _BOT_USER_ID
+        try:
+            me = await client.get_me()
+            _BOT_USER_ID = int(me.id)
+        except Exception:
+            logger.warning("[RECONCILE] action=get_bot_user_id result=failed", exc_info=True)
+            return None
+        return _BOT_USER_ID
 
 
 async def _owner_entries_for_channel(channel_id: int) -> list[tuple[int, dict]]:
-	docs = await active_users_collection.find(
-		{"channels": {"$elemMatch": {"channel_id": int(channel_id)}}},
-		{"_id": 0, "user_id": 1, "channels.$": 1},
-	).to_list(length=None)
+    docs = await active_users_collection.find(
+        {"channels": {"$elemMatch": {"channel_id": int(channel_id)}}},
+        {"_id": 0, "user_id": 1, "channels.$": 1},
+    ).to_list(length=None)
 
-	entries: list[tuple[int, dict]] = []
-	for doc in docs or []:
-		user_id = doc.get("user_id")
-		if user_id is None:
-			continue
-		try:
-			owner_id = int(user_id)
-		except (TypeError, ValueError):
-			continue
-		channel_entries = doc.get("channels") or []
-		channel_entry = channel_entries[0] if channel_entries else {}
-		entries.append((owner_id, channel_entry))
-	return entries
-
-
-async def is_bot_admin_in_channel(client, channel_id: int) -> bool:
-	bot_user_id = await _get_bot_user_id(client)
-	if not bot_user_id:
-		return False
-
-	try:
-		member = await client.get_chat_member(int(channel_id), int(bot_user_id))
-		status = str(getattr(member, "status", "") or "").lower()
-		return status in {"administrator", "creator", "owner"}
-	except Exception:
-		return False
+    entries: list[tuple[int, dict]] = []
+    for doc in docs or []:
+        user_id = doc.get("user_id")
+        if user_id is None:
+            continue
+        try:
+            owner_id = int(user_id)
+        except (TypeError, ValueError):
+            continue
+        channels = doc.get("channels") or []
+        channel_entry = channels[0] if channels else {}
+        entries.append((owner_id, channel_entry))
+    return entries
 
 
-async def cleanup_channel_membership(
-	client,
-	channel_id: int,
-	owner_id: int | None = None,
-	channel_doc: dict | None = None,
-	chat=None,
-	notify_owner: bool = True,
-	notify_owner_first: bool = False,
-	notification_reason: str | None = None,
+def _channel_display_name(channel_doc: dict | None, channel_entry: dict | None, chat_title: str | None = None, chat_username: str | None = None) -> str:
+    title = str((channel_doc or {}).get("channel_title") or "").strip()
+    if title:
+        return title
+
+    entry_title = str((channel_entry or {}).get("channel_title") or "").strip()
+    if entry_title:
+        return entry_title
+
+    if chat_title and str(chat_title).strip():
+        return str(chat_title).strip()
+
+    username = str((channel_doc or {}).get("channel_username") or "").strip()
+    if username:
+        return f"@{username}" if not username.startswith("@") else username
+
+    entry_username = str((channel_entry or {}).get("channel_username") or "").strip()
+    if entry_username:
+        return f"@{entry_username}" if not entry_username.startswith("@") else entry_username
+
+    if chat_username and str(chat_username).strip():
+        text = str(chat_username).strip()
+        return f"@{text}" if not text.startswith("@") else text
+
+    return "this channel"
+
+
+async def _set_active_users_channel_state(channel_id: int, state: str) -> None:
+    await active_users_collection.update_many(
+        {"channels.channel_id": int(channel_id)},
+        {
+            "$set": {
+                "channels.$[channel].status": str(state),
+                "channels.$[channel].lifecycle_state": str(state),
+                "channels.$[channel].lifecycle_updated_at": _utc_now(),
+            }
+        },
+        array_filters=[{"channel.channel_id": int(channel_id)}],
+    )
+
+
+async def _notify_owner_phantom(client, owner_id: int, channel_name: str) -> None:
+    owner_doc = await active_users_collection.find_one(
+        {"user_id": int(owner_id)},
+        {"_id": 0, "first_name": 1, "username": 1},
+    )
+    first_name = str(
+        (owner_doc or {}).get("first_name")
+        or (owner_doc or {}).get("username")
+        or f"User {owner_id}"
+    ).strip()
+    message = (
+        f"⚠️ <a href=\"tg://user?id={int(owner_id)}\">{escape(first_name)}</a>,\n"
+        f"the bot no longer has operational access in <b>{escape(channel_name)}</b>.\n\n"
+        "The channel has entered phantom state.\n"
+        "Automation is temporarily paused until administrative access is restored."
+    )
+    await client.send_message(int(owner_id), message, parse_mode=ParseMode.HTML)
+
+
+async def transition_channel_to_phantom(
+    client,
+    channel_id: int,
+    *,
+    reason: str,
+    channel_doc: dict | None = None,
+    owner_id: int | None = None,
+    chat=None,
+    notify_owner: bool = True,
 ) -> dict:
-	channel_id = int(channel_id)
-	if channel_doc is None:
-		channel_doc = await channels_collection.find_one(
-			{"channel_id": channel_id},
-			{"_id": 0},
-		)
+    await _ensure_lifecycle_indexes()
 
-	owner_entries = await _owner_entries_for_channel(channel_id)
-	if owner_id is not None and int(owner_id) not in {oid for oid, _ in owner_entries}:
-		owner_entries.insert(0, (int(owner_id), {}))
+    channel_id = int(channel_id)
+    now = _utc_now()
+    channel_doc = channel_doc or await channels_collection.find_one({"channel_id": channel_id}, {"_id": 0})
+    owner_entries = await _owner_entries_for_channel(channel_id)
 
-	channel_owner_from_doc = (channel_doc or {}).get("owner_id")
-	if channel_owner_from_doc is not None:
-		try:
-			doc_owner_id = int(channel_owner_from_doc)
-		except (TypeError, ValueError):
-			doc_owner_id = None
-		if doc_owner_id is not None and doc_owner_id not in {oid for oid, _ in owner_entries}:
-			owner_entries.insert(0, (doc_owner_id, {}))
+    if owner_id is not None:
+        owner_entries_ids = {owner for owner, _entry in owner_entries}
+        if int(owner_id) not in owner_entries_ids:
+            owner_entries.insert(0, (int(owner_id), {}))
 
-	channel_entry = owner_entries[0][1] if owner_entries else {}
-	channel_name = _channel_display_name(chat, channel_doc, channel_entry)
-	reason_text = _escape_md(str(notification_reason or "Bot is no longer admin in this chat."))
-	channel_name_md = _escape_md(channel_name)
-	channel_id_md = _escape_md(str(channel_id))
-	primary_owner_id = owner_entries[0][0] if owner_entries else None
+    if channel_doc and channel_doc.get("owner_id") is not None:
+        try:
+            doc_owner = int(channel_doc.get("owner_id"))
+            if doc_owner not in {owner for owner, _entry in owner_entries}:
+                owner_entries.insert(0, (doc_owner, {}))
+        except (TypeError, ValueError):
+            pass
 
-	async def _notify_owner(owner_user_id: int) -> None:
-		try:
-			owner_doc = await active_users_collection.find_one(
-				{"user_id": int(owner_user_id)},
-				{"_id": 0, "first_name": 1, "username": 1},
-			)
-			owner_name = str(
-				(owner_doc or {}).get("first_name")
-				or (owner_doc or {}).get("username")
-				or f"User {owner_user_id}"
-			).strip()
-			await safe_send_message(
-				client,
-				int(owner_user_id),
-				_OWNER_REMOVAL_MESSAGE.format(
-					owner_name=_escape_md(owner_name),
-					channel_name=channel_name_md,
-					channel_id=channel_id_md,
-					reason=reason_text,
-				),
-			)
-		except Exception:
-			pass
+    lifecycle_doc = (channel_doc or {}).get("lifecycle") or {}
+    previous_state = str(lifecycle_doc.get("state") or ACTIVE_STATE).lower()
+    phantom_since = lifecycle_doc.get("phantom_since") or now
+    last_successful_access = lifecycle_doc.get("last_successful_access") or now
 
-	if notify_owner and notify_owner_first and primary_owner_id is not None:
-		await _notify_owner(int(primary_owner_id))
+    channel_entry = owner_entries[0][1] if owner_entries else {}
+    channel_name = _channel_display_name(
+        channel_doc,
+        channel_entry,
+        chat_title=getattr(chat, "title", None) if chat is not None else None,
+        chat_username=getattr(chat, "username", None) if chat is not None else None,
+    )
 
-	for owner_user_id, _entry in owner_entries:
-		try:
-			await remove_channel(int(owner_user_id), channel_id)
-		except Exception:
-			logger.warning(
-				"[RECONCILE] owner=%s channel=%s action=remove_active_state result=failed",
-				owner_user_id,
-				channel_id,
-				exc_info=True,
-			)
+    next_reconcile_at = now + timedelta(seconds=_next_reconcile_delay_seconds(int(lifecycle_doc.get("reconcile_failures", 0))))
+    update_fields = {
+        "updated_at": now,
+        "lifecycle.state": PHANTOM_STATE,
+        "lifecycle.phantom_since": phantom_since,
+        "lifecycle.last_reconcile": now,
+        "lifecycle.reconcile_failures": int(lifecycle_doc.get("reconcile_failures", 0)),
+        "lifecycle.last_successful_access": last_successful_access,
+        "lifecycle.next_reconcile_at": next_reconcile_at,
+        "lifecycle.last_failure_reason": str(reason),
+    }
+    resolved_owner_id = int(owner_entries[0][0]) if owner_entries else (int(owner_id) if owner_id is not None else (channel_doc or {}).get("owner_id"))
+    if resolved_owner_id is not None:
+        update_fields["owner_id"] = int(resolved_owner_id)
 
-	deleted_channel_doc = None
-	if channel_doc is not None:
-		try:
-			await channels_collection.delete_one({"channel_id": channel_id})
-			deleted_channel_doc = channel_doc
-		except Exception:
-			logger.warning("[RECONCILE] channel=%s action=delete_channel_doc result=failed", channel_id, exc_info=True)
-	else:
-		try:
-			deleted_channel_doc = await channels_collection.find_one_and_delete(
-				{"channel_id": channel_id},
-				{"_id": 0},
-			)
-		except Exception:
-			logger.warning("[RECONCILE] channel=%s action=find_delete_channel_doc result=failed", channel_id, exc_info=True)
+    chat_type = str((channel_doc or {}).get("chat_type") or getattr(chat, "type", "") or "").strip()
+    if chat_type:
+        update_fields["chat_type"] = chat_type
 
-	if deleted_channel_doc:
-		chat_type = str(deleted_channel_doc.get("chat_type") or getattr(chat, "type", "") or "").lower()
-		try:
-			if chat_type in {"group", "supergroup"}:
-				await decrement_total_groups()
-			else:
-				await decrement_total_channels()
-		except Exception:
-			logger.warning("[RECONCILE] channel=%s action=decrement_stats result=failed", channel_id, exc_info=True)
+    channel_title = str((channel_doc or {}).get("channel_title") or getattr(chat, "title", "") or "").strip()
+    if channel_title:
+        update_fields["channel_title"] = channel_title
 
-	if notify_owner and not notify_owner_first and primary_owner_id is not None:
-		await _notify_owner(int(primary_owner_id))
+    channel_username = str((channel_doc or {}).get("channel_username") or getattr(chat, "username", "") or "").strip()
+    if channel_username:
+        update_fields["channel_username"] = channel_username
 
-	return {
-		"channel_id": channel_id,
-		"owners": [owner_user_id for owner_user_id, _entry in owner_entries],
-		"deleted_channel_doc": bool(deleted_channel_doc),
-	}
+    channel_link = str((channel_doc or {}).get("link") or "").strip()
+    if channel_link:
+        update_fields["link"] = channel_link
+
+    await channels_collection.update_one(
+        {"channel_id": channel_id},
+        {
+            "$set": update_fields,
+            "$setOnInsert": {
+                "channel_id": channel_id,
+                "accepted_count": int((channel_doc or {}).get("accepted_count", 0)),
+                "milestones_hit": list((channel_doc or {}).get("milestones_hit") or []),
+                "last_logged_milestone": int((channel_doc or {}).get("last_logged_milestone", 0)),
+            },
+        },
+        upsert=True,
+    )
+
+    await _set_active_users_channel_state(channel_id, PHANTOM_STATE)
+
+    if notify_owner and previous_state != PHANTOM_STATE and owner_entries:
+        try:
+            await _notify_owner_phantom(client, int(owner_entries[0][0]), channel_name)
+        except Exception:
+            logger.warning("[PHANTOM] channel=%s action=notify_owner result=failed", channel_id, exc_info=True)
+
+    logger.warning(
+        "[PHANTOM] channel=%s action=transition previous_state=%s next_state=%s reason=%s",
+        channel_id,
+        previous_state,
+        PHANTOM_STATE,
+        reason,
+    )
+    return {
+        "channel_id": channel_id,
+        "state": PHANTOM_STATE,
+        "previous_state": previous_state,
+        "owners": [owner for owner, _entry in owner_entries],
+    }
+
+
+async def transition_channel_to_active(channel_id: int, *, reason: str = "admin_restored") -> None:
+    await _ensure_lifecycle_indexes()
+
+    channel_id = int(channel_id)
+    now = _utc_now()
+    await channels_collection.update_one(
+        {"channel_id": channel_id},
+        {
+            "$set": {
+                "updated_at": now,
+                "lifecycle.state": ACTIVE_STATE,
+                "lifecycle.last_reconcile": now,
+                "lifecycle.reconcile_failures": 0,
+                "lifecycle.last_successful_access": now,
+                "lifecycle.next_reconcile_at": None,
+                "lifecycle.last_failure_reason": "",
+            },
+            "$unset": {
+                "lifecycle.phantom_since": "",
+                "lifecycle.ghosted_at": "",
+                "lifecycle.cleanup_eligible_at": "",
+            },
+        },
+        upsert=False,
+    )
+
+    await _set_active_users_channel_state(channel_id, ACTIVE_STATE)
+    logger.info("[CHANNEL_STATE] channel=%s action=transition next_state=%s reason=%s", channel_id, ACTIVE_STATE, reason)
+
+
+async def transition_channel_to_ghosted(channel_id: int, *, reason: str) -> None:
+    await _ensure_lifecycle_indexes()
+
+    channel_id = int(channel_id)
+    now = _utc_now()
+    await channels_collection.update_one(
+        {"channel_id": channel_id},
+        {
+            "$set": {
+                "updated_at": now,
+                "lifecycle.state": GHOSTED_STATE,
+                "lifecycle.ghosted_at": now,
+                "lifecycle.last_reconcile": now,
+                "lifecycle.last_failure_reason": str(reason),
+                "lifecycle.next_reconcile_at": now + timedelta(seconds=_RECONCILE_BACKOFF_SECONDS[-1]),
+                "lifecycle.cleanup_eligible_at": now + _HARD_CLEANUP_GHOST_MIN_AGE,
+            },
+        },
+        upsert=False,
+    )
+    await _set_active_users_channel_state(channel_id, GHOSTED_STATE)
+    logger.warning("[GHOST] channel=%s action=transition reason=%s", channel_id, reason)
+
+
+async def _hard_cleanup_ghost_channel(channel_id: int, *, reason: str) -> None:
+    channel_id = int(channel_id)
+    channel_doc = await channels_collection.find_one_and_delete(
+        {"channel_id": channel_id, "lifecycle.state": GHOSTED_STATE},
+        {"_id": 0},
+    )
+    if not channel_doc:
+        return
+
+    owner_entries = await _owner_entries_for_channel(channel_id)
+    for owner_id, _entry in owner_entries:
+        await active_users_collection.update_one(
+            {"user_id": int(owner_id)},
+            {"$pull": {"channels": {"channel_id": channel_id}}},
+            upsert=False,
+        )
+
+    try:
+        await clear_pending_queue(channel_id)
+    except Exception:
+        logger.warning("[GHOST] channel=%s action=clear_pending_queue result=failed", channel_id, exc_info=True)
+
+    chat_type = str(channel_doc.get("chat_type") or "").lower()
+    try:
+        if chat_type in {"group", "supergroup"}:
+            await decrement_total_groups()
+        else:
+            await decrement_total_channels()
+    except Exception:
+        logger.warning("[GHOST] channel=%s action=decrement_stats result=failed", channel_id, exc_info=True)
+
+    logger.warning("[GHOST] channel=%s action=hard_cleanup result=success reason=%s", channel_id, reason)
+
+
+async def _check_channel_operational_truth(client, channel_id: int, bot_user_id: int | None) -> tuple[bool, bool, str]:
+    if not bot_user_id:
+        return False, True, "bot_identity_unavailable"
+
+    try:
+        member = await client.get_chat_member(int(channel_id), int(bot_user_id))
+        status = str(getattr(member, "status", "") or "").lower()
+        if status in {"administrator", "creator", "owner"}:
+            return True, True, "admin_access_restored"
+        if status in {"left", "kicked"}:
+            return False, True, f"member_status_{status}"
+        return False, True, f"member_status_{status or 'unknown'}"
+    except UserNotParticipant:
+        return False, True, "bot_not_participant"
+    except ChatAdminRequired:
+        return False, True, "chat_admin_required"
+    except (ChannelPrivate, ChannelInvalid, PeerIdInvalid):
+        return False, False, "channel_unreachable"
+    except Exception:
+        try:
+            await client.get_chat(int(channel_id))
+            return False, True, "not_admin_or_access_limited"
+        except (ChannelPrivate, ChannelInvalid, PeerIdInvalid):
+            return False, False, "channel_unreachable"
+        except Exception:
+            return False, True, "operational_check_failed"
+
+
+def _to_datetime(value) -> datetime | None:
+    if isinstance(value, datetime):
+        return value
+    return None
+
+
+def _should_mark_ghosted(phantom_since: datetime | None, reconcile_failures: int, bot_still_not_admin: bool, channel_non_operational: bool) -> bool:
+    if not phantom_since:
+        return False
+    phantom_age = _utc_now() - phantom_since
+    return (
+        phantom_age >= _GHOST_PHANTOM_MIN_AGE
+        and int(reconcile_failures) >= _GHOST_FAILURE_MIN
+        and bool(bot_still_not_admin)
+        and bool(channel_non_operational)
+    )
+
+
+def _should_hard_cleanup_ghost(ghosted_at: datetime | None, reconcile_failures: int, bot_still_not_admin: bool, channel_non_operational: bool) -> bool:
+    if not ghosted_at:
+        return False
+    ghost_age = _utc_now() - ghosted_at
+    return (
+        ghost_age >= _HARD_CLEANUP_GHOST_MIN_AGE
+        and int(reconcile_failures) >= _HARD_CLEANUP_FAILURE_MIN
+        and bool(bot_still_not_admin)
+        and bool(channel_non_operational)
+    )
+
+
+async def _update_reconcile_failure(channel_id: int, reconcile_failures: int, reason: str) -> None:
+    now = _utc_now()
+    delay = _next_reconcile_delay_seconds(reconcile_failures)
+    await channels_collection.update_one(
+        {"channel_id": int(channel_id)},
+        {
+            "$set": {
+                "updated_at": now,
+                "lifecycle.last_reconcile": now,
+                "lifecycle.reconcile_failures": int(reconcile_failures),
+                "lifecycle.next_reconcile_at": now + timedelta(seconds=delay),
+                "lifecycle.last_failure_reason": str(reason),
+            }
+        },
+        upsert=False,
+    )
+
+
+async def reconcile_channel(client, channel_doc: dict) -> str:
+    channel_id = int(channel_doc.get("channel_id"))
+    lifecycle = channel_doc.get("lifecycle") or {}
+    state = str(lifecycle.get("state") or ACTIVE_STATE).lower()
+
+    bot_user_id = await _get_bot_user_id(client)
+    is_admin, channel_exists, reason = await _check_channel_operational_truth(client, channel_id, bot_user_id)
+
+    if is_admin:
+        await transition_channel_to_active(channel_id, reason="reconcile_admin_restored")
+        logger.info("[RECONCILE] channel=%s state=%s action=restore_active", channel_id, state)
+        return ACTIVE_STATE
+
+    reconcile_failures = int(lifecycle.get("reconcile_failures", 0)) + 1
+    await _update_reconcile_failure(channel_id, reconcile_failures, reason)
+
+    phantom_since = _to_datetime(lifecycle.get("phantom_since"))
+    ghosted_at = _to_datetime(lifecycle.get("ghosted_at"))
+    bot_still_not_admin = not is_admin
+    channel_non_operational = (not channel_exists) or bot_still_not_admin
+
+    if state == PHANTOM_STATE and _should_mark_ghosted(
+        phantom_since,
+        reconcile_failures,
+        bot_still_not_admin,
+        channel_non_operational,
+    ):
+        await transition_channel_to_ghosted(channel_id, reason="phantom_reconcile_threshold_reached")
+        logger.warning("[RECONCILE] channel=%s state=%s action=ghosted", channel_id, state)
+        return GHOSTED_STATE
+
+    if state == GHOSTED_STATE and _should_hard_cleanup_ghost(
+        ghosted_at,
+        reconcile_failures,
+        bot_still_not_admin,
+        channel_non_operational,
+    ):
+        await _hard_cleanup_ghost_channel(channel_id, reason="ghost_unrecoverable")
+        logger.warning("[RECONCILE] channel=%s state=%s action=hard_cleanup", channel_id, state)
+        return "cleaned"
+
+    logger.info(
+        "[RECONCILE] channel=%s state=%s action=retry reason=%s failures=%s exists=%s",
+        channel_id,
+        state,
+        reason,
+        reconcile_failures,
+        channel_exists,
+    )
+    return state
+
+
+async def reconcile_due_lifecycle_channels(client, *, limit: int = _RECONCILE_BATCH_LIMIT) -> dict:
+    await _ensure_lifecycle_indexes()
+
+    now = _utc_now()
+    cursor = channels_collection.find(
+        {
+            "lifecycle.state": {"$in": [PHANTOM_STATE, GHOSTED_STATE]},
+            "$or": [
+                {"lifecycle.next_reconcile_at": {"$lte": now}},
+                {"lifecycle.next_reconcile_at": {"$exists": False}},
+                {"lifecycle.next_reconcile_at": None},
+            ],
+        },
+        {"_id": 0},
+    ).sort("lifecycle.next_reconcile_at", 1).limit(max(1, int(limit)))
+
+    docs = await cursor.to_list(length=max(1, int(limit)))
+    if not docs:
+        return {"processed": 0, "healed": 0, "ghosted": 0, "cleaned": 0}
+
+    stats = {"processed": 0, "healed": 0, "ghosted": 0, "cleaned": 0}
+    for doc in docs:
+        try:
+            result_state = await reconcile_channel(client, doc)
+            stats["processed"] += 1
+            if result_state == ACTIVE_STATE:
+                stats["healed"] += 1
+            elif result_state == GHOSTED_STATE:
+                stats["ghosted"] += 1
+            elif result_state == "cleaned":
+                stats["cleaned"] += 1
+        except Exception:
+            logger.warning("[RECONCILE] channel=%s action=process result=failed", doc.get("channel_id"), exc_info=True)
+
+    if stats["processed"] > 0:
+        logger.info(
+            "[RECONCILE] action=batch processed=%s healed=%s ghosted=%s cleaned=%s",
+            stats["processed"],
+            stats["healed"],
+            stats["ghosted"],
+            stats["cleaned"],
+        )
+    return stats
+
+
+async def _reconcile_worker_loop(client) -> None:
+    logger.info("[RECONCILE] worker=start")
+    while True:
+        try:
+            await reconcile_due_lifecycle_channels(client)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.warning("[RECONCILE] worker_tick result=failed", exc_info=True)
+
+        await asyncio.sleep(_RECONCILE_WORKER_SLEEP_SECONDS)
+
+
+async def ensure_reconcile_worker(client) -> None:
+    global _RECONCILE_TASK
+    async with _RECONCILE_TASK_LOCK:
+        if _RECONCILE_TASK and not _RECONCILE_TASK.done():
+            return
+        _RECONCILE_TASK = asyncio.create_task(_reconcile_worker_loop(client))
 
 
 async def reconcile_active_user_channels(client, user_id: int) -> list[int]:
-	doc = await active_users_collection.find_one(
-		{"user_id": int(user_id)},
-		{"_id": 0, "channels": 1},
-	)
-	channels = (doc or {}).get("channels") or []
-	removed_channel_ids: list[int] = []
+    await ensure_reconcile_worker(client)
 
-	for channel in channels:
-		if not isinstance(channel, dict):
-			continue
-		channel_id = channel.get("channel_id")
-		try:
-			channel_id_int = int(channel_id)
-		except (TypeError, ValueError):
-			continue
+    user_doc = await active_users_collection.find_one(
+        {"user_id": int(user_id)},
+        {"_id": 0, "channels.channel_id": 1},
+    )
+    channel_ids: list[int] = []
+    for entry in (user_doc or {}).get("channels") or []:
+        try:
+            channel_ids.append(int(entry.get("channel_id")))
+        except (TypeError, ValueError):
+            continue
 
-		is_admin = await is_bot_admin_in_channel(client, channel_id_int)
-		if is_admin:
-			continue
+    if not channel_ids:
+        return []
 
-		try:
-			await cleanup_channel_membership(
-				client,
-				channel_id_int,
-				owner_id=int(user_id),
-				channel_doc=None,
-				chat=None,
-				notify_owner=True,
-				notify_owner_first=False,
-				notification_reason="Bot no longer has admin access in this chat.",
-			)
-			removed_channel_ids.append(channel_id_int)
-		except Exception:
-			logger.warning(
-				"[RECONCILE] owner=%s channel=%s action=cleanup_stale result=failed",
-				user_id,
-				channel_id_int,
-				exc_info=True,
-			)
+    now = _utc_now()
+    docs = await channels_collection.find(
+        {
+            "channel_id": {"$in": channel_ids},
+            "lifecycle.state": {"$in": [PHANTOM_STATE, GHOSTED_STATE]},
+            "$or": [
+                {"lifecycle.next_reconcile_at": {"$lte": now}},
+                {"lifecycle.next_reconcile_at": {"$exists": False}},
+                {"lifecycle.next_reconcile_at": None},
+            ],
+        },
+        {"_id": 0},
+    ).limit(_RECONCILE_BATCH_LIMIT).to_list(length=_RECONCILE_BATCH_LIMIT)
 
-	return removed_channel_ids
+    processed: list[int] = []
+    for doc in docs:
+        channel_id = int(doc.get("channel_id"))
+        try:
+            await reconcile_channel(client, doc)
+            processed.append(channel_id)
+        except Exception:
+            logger.warning("[RECONCILE] owner=%s channel=%s action=owner_targeted result=failed", user_id, channel_id, exc_info=True)
+
+    return processed

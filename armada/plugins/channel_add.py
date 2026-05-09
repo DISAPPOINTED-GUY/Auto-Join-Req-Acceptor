@@ -15,6 +15,7 @@ from armada.database.system import (
 from armada.utils.access_gate import enforce_access
 from armada.utils.auth import is_active_user
 from armada.utils.channel_logger import log_channel_initial
+from armada.utils.channel_reconcile import ensure_reconcile_worker, transition_channel_to_active
 from armada.utils.channel_utils import cache_channel_title_if_missing
 from armada.utils.force_sub import check_force_sub, get_invite_links
 
@@ -58,6 +59,7 @@ async def _activation_markup(client, channel_id: int) -> InlineKeyboardMarkup:
 @bot.on_chat_member_updated()
 async def channel_add_handler(client, update):
 	try:
+		await ensure_reconcile_worker(client)
 		chat = getattr(update, "chat", None)
 		from_user = getattr(update, "from_user", None)
 		old_chat_member = getattr(update, "old_chat_member", None)
@@ -138,6 +140,10 @@ async def channel_add_handler(client, update):
 						await increment_total_channels()
 			except Exception as exc:
 				logger.warning("Failed to update channel record / increment count: %s", exc)
+			try:
+				await transition_channel_to_active(channel_id, reason="bot_admin_access_restored")
+			except Exception:
+				logger.warning("[CHANNEL_STATE] channel=%s action=restore_active result=failed", channel_id, exc_info=True)
 			return
 
 		await upsert_pending_channel(
