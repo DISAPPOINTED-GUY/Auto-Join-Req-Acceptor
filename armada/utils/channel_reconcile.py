@@ -185,7 +185,6 @@ async def transition_channel_to_phantom(
 
     next_reconcile_at = now + timedelta(seconds=_next_reconcile_delay_seconds(int(lifecycle_doc.get("reconcile_failures", 0))))
     update_fields = {
-        "owner_id": int(owner_entries[0][0]) if owner_entries else (int(owner_id) if owner_id is not None else (channel_doc or {}).get("owner_id")),
         "updated_at": now,
         "lifecycle.state": PHANTOM_STATE,
         "lifecycle.phantom_since": phantom_since,
@@ -195,6 +194,9 @@ async def transition_channel_to_phantom(
         "lifecycle.next_reconcile_at": next_reconcile_at,
         "lifecycle.last_failure_reason": str(reason),
     }
+    resolved_owner_id = int(owner_entries[0][0]) if owner_entries else (int(owner_id) if owner_id is not None else (channel_doc or {}).get("owner_id"))
+    if resolved_owner_id is not None:
+        update_fields["owner_id"] = int(resolved_owner_id)
 
     chat_type = str((channel_doc or {}).get("chat_type") or getattr(chat, "type", "") or "").strip()
     if chat_type:
