@@ -3,12 +3,13 @@ from armada.database.users import add_user
 from armada.utils.auth import is_active_user
 from armada.utils.channel_reconcile import reconcile_active_user_channels
 from armada.utils.force_sub import check_force_sub, clear_force_sub_prompt, send_force_sub_prompt
-
+from armada.utils.command_cooldown import check_command_cooldown, format_cooldown_lifted_message, format_cooldown_message
 
 
 _SKIP_RECONCILE_COMMANDS = {"start", "help"}
 _SKIP_RECONCILE_CALLBACK_PREFIXES = ("help:",)
 _SKIP_RECONCILE_CALLBACKS = {"start_menu", "verify_force_sub"}
+
 
 def _extract_user_id(update) -> int | None:
 	user = getattr(update, "from_user", None)
@@ -30,17 +31,7 @@ async def enforce_access(client, update) -> bool:
 		if user_id in EMPERORS:
 			return True
 
-		user_doc = await users_collection.find_one({"user_id": int(user_id)}, {"_id": 1})
-		user_exists = bool(user_doc)
-		is_active = await is_active_user(user_id)
-
-		if not user_exists:
-			await add_user(user_id)
-
-
-		if not is_active:
-			return True
-
+		# Apply cooldown only to command messages; keep callbacks/UI flows unthrottled.
 		command = ""
 		data = ""
 		try:
@@ -53,6 +44,41 @@ async def enforce_access(client, update) -> bool:
 			data = str(getattr(update, "data", "") or "")
 		except Exception:
 			data = ""
+
+		if command:
+			try:
+				allowed, remaining, lifted = await check_command_cooldown(int(user_id), command=command, data=data)
+			except Exception:
+				logger.exception("command cooldown check failed — failing open")
+				allowed, remaining, lifted = True, 0, False
+
+			if not allowed:
+				try:
+					message = format_cooldown_message(int(remaining))
+					reply_method = getattr(update, "reply", None) or getattr(update, "reply_text", None)
+					if callable(reply_method):
+						await reply_method(message)
+					else:
+						await client.send_message(int(user_id), message)
+				except Exception:
+					logger.exception("failed to notify user about cooldown")
+				return False
+
+			if lifted:
+				try:
+					await client.send_message(int(user_id), format_cooldown_lifted_message())
+				except Exception:
+					pass
+
+		user_doc = await users_collection.find_one({"user_id": int(user_id)}, {"_id": 1})
+		user_exists = bool(user_doc)
+		is_active = await is_active_user(user_id)
+
+		if not user_exists:
+			await add_user(user_id)
+
+		if not is_active:
+			return True
 
 		should_reconcile = True
 		if command in _SKIP_RECONCILE_COMMANDS:
