@@ -471,9 +471,23 @@ async def _check_channel_operational_truth(client, channel_id: int, bot_user_id:
 
 
 def _to_datetime(value) -> datetime | None:
-    if isinstance(value, datetime):
-        return value
-    return None
+    # Normalize DB-returned datetimes for safe arithmetic with aware UTC now().
+    # If the stored value is a naive datetime (no tzinfo), assume UTC and
+    # attach timezone.utc so subsequent subtraction with `_utc_now()` (which
+    # returns an aware UTC datetime) does not raise TypeError.
+    if not isinstance(value, datetime):
+        return None
+    if value.tzinfo is None:
+        try:
+            normalized = value.replace(tzinfo=timezone.utc)
+            try:
+                logger.info("[LIFECYCLE] Normalized naive UTC datetime for reconciliation: %s", normalized)
+            except Exception:
+                pass
+            return normalized
+        except Exception:
+            return value
+    return value
 
 
 def _should_mark_ghosted(phantom_since: datetime | None, reconcile_failures: int, bot_still_not_admin: bool, channel_non_operational: bool) -> bool:
