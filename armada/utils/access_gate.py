@@ -73,3 +73,4 @@ async def enforce_access(client, update) -> bool:
 	except Exception as exc:
 		logger.warning("enforce_access failed: %s", exc)
 		return False
+
