@@ -1,0 +1,54 @@
+import asyncio
+
+from armada.__init__ import bot, filters, logger
+from armada.database.broadcast_state import (
+	finish_broadcast,
+	get_broadcast_state,
+	set_broadcast_panel,
+	set_broadcast_paused,
+	set_broadcast_stop,
+)
+
+
+_STARTUP_RECOVERY_DONE = False
+_STARTUP_RECOVERY_LOCK = asyncio.Lock()
+
+
+async def _recover_stale_broadcast_runtime_state() -> None:
+	"""Clear stale persisted broadcast runtime state after process restart."""
+	try:
+		state = await get_broadcast_state()
+		if not bool(state.get("running", False)):
+			return
+
+		sent = int(state.get("sent", 0) or 0)
+		failed = int(state.get("failed", 0) or 0)
+		await finish_broadcast(sent, failed)
+		await set_broadcast_paused(False)
+		await set_broadcast_stop(False)
+		await set_broadcast_panel(None, None)
+		logger.warning("Recovered stale broadcast runtime state after restart.")
+	except Exception:
+		logger.warning("Stale broadcast runtime recovery failed at startup.", exc_info=True)
+
+
+async def _run_startup_recovery_once() -> None:
+	global _STARTUP_RECOVERY_DONE
+	if _STARTUP_RECOVERY_DONE:
+		return
+
+	async with _STARTUP_RECOVERY_LOCK:
+		if _STARTUP_RECOVERY_DONE:
+			return
+		await _recover_stale_broadcast_runtime_state()
+		_STARTUP_RECOVERY_DONE = True
+
+
+@bot.on_message(filters.all, group=-1000)
+async def startup_recovery_message(client, message):
+	await _run_startup_recovery_once()
+
+
+@bot.on_callback_query(group=-1000)
+async def startup_recovery_callback(client, callback_query):
+	await _run_startup_recovery_once()
