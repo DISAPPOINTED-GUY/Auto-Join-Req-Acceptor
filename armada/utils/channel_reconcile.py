@@ -261,13 +261,17 @@ async def transition_channel_to_phantom(
         except Exception:
             logger.warning("[PHANTOM] channel=%s action=notify_owner result=failed", channel_id, exc_info=True)
 
-    logger.warning(
-        "[PHANTOM] channel=%s action=transition previous_state=%s next_state=%s reason=%s",
-        channel_id,
-        previous_state,
-        PHANTOM_STATE,
-        reason,
-    )
+    # Semantic lifecycle log: concise transition message for operators
+    try:
+        logger.info("[LIFECYCLE] %s transitioned %s → %s", channel_name, previous_state.upper(), PHANTOM_STATE.upper())
+    except Exception:
+        logger.warning(
+            "[PHANTOM] channel=%s action=transition previous_state=%s next_state=%s reason=%s",
+            channel_id,
+            previous_state,
+            PHANTOM_STATE,
+            reason,
+        )
     return {
         "channel_id": channel_id,
         "state": PHANTOM_STATE,
@@ -280,6 +284,11 @@ async def transition_channel_to_active(channel_id: int, *, reason: str = "admin_
     await _ensure_lifecycle_indexes()
 
     channel_id = int(channel_id)
+    # fetch existing doc to derive previous state and friendly name for logging
+    channel_doc = await channels_collection.find_one({"channel_id": channel_id}, {"_id": 0})
+    lifecycle_doc = (channel_doc or {}).get("lifecycle") or {}
+    previous_state = str(lifecycle_doc.get("state") or PHANTOM_STATE).lower()
+    channel_name = _channel_display_name(channel_doc, None)
     now = _utc_now()
     await channels_collection.update_one(
         {"channel_id": channel_id},
@@ -303,13 +312,22 @@ async def transition_channel_to_active(channel_id: int, *, reason: str = "admin_
     )
 
     await _set_active_users_channel_state(channel_id, ACTIVE_STATE)
-    logger.info("[CHANNEL_STATE] channel=%s action=transition next_state=%s reason=%s", channel_id, ACTIVE_STATE, reason)
+    # Semantic lifecycle log: concise transition message for operators
+    try:
+        logger.info("[LIFECYCLE] %s transitioned %s → %s", channel_name, previous_state.upper(), ACTIVE_STATE.upper())
+    except Exception:
+        logger.info("[CHANNEL_STATE] channel=%s action=transition next_state=%s reason=%s", channel_id, ACTIVE_STATE, reason)
 
 
 async def transition_channel_to_ghosted(channel_id: int, *, reason: str) -> None:
     await _ensure_lifecycle_indexes()
 
     channel_id = int(channel_id)
+    # derive previous state / friendly name for concise logging
+    channel_doc = await channels_collection.find_one({"channel_id": channel_id}, {"_id": 0})
+    lifecycle_doc = (channel_doc or {}).get("lifecycle") or {}
+    previous_state = str(lifecycle_doc.get("state") or PHANTOM_STATE).lower()
+    channel_name = _channel_display_name(channel_doc, None)
     now = _utc_now()
     await channels_collection.update_one(
         {"channel_id": channel_id},
@@ -327,7 +345,10 @@ async def transition_channel_to_ghosted(channel_id: int, *, reason: str) -> None
         upsert=False,
     )
     await _set_active_users_channel_state(channel_id, GHOSTED_STATE)
-    logger.warning("[GHOST] channel=%s action=transition reason=%s", channel_id, reason)
+    try:
+        logger.warning("[LIFECYCLE] %s escalated %s → %s", channel_name, previous_state.upper(), GHOSTED_STATE.upper())
+    except Exception:
+        logger.warning("[GHOST] channel=%s action=transition reason=%s", channel_id, reason)
 
 
 async def _hard_cleanup_ghost_channel(channel_id: int, *, reason: str) -> None:
@@ -438,6 +459,17 @@ async def _update_reconcile_failure(channel_id: int, reconcile_failures: int, re
         },
         upsert=False,
     )
+    # Semantic reconcile log: schedule for next retry
+    try:
+        logger.info(
+            "[RECONCILE] channel=%s action=retry scheduled_in=%ss failures=%s reason=%s",
+            channel_id,
+            delay,
+            reconcile_failures,
+            reason,
+        )
+    except Exception:
+        pass
 
 
 async def reconcile_channel(client, channel_doc: dict) -> str:

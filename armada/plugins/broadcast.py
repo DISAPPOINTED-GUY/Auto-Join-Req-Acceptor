@@ -6,6 +6,7 @@ from armada.database.broadcast_state import (
 	start_broadcast,
 	update_broadcast_progress,
 )
+from armada.utils.formatters import _format_duration
 from armada.utils.access_gate import enforce_access
 from armada.utils.auth import is_emperor
 from armada.utils.broadcast_helper import (
@@ -379,6 +380,52 @@ async def _run_broadcast(
 		except Exception:
 			pass
 	finally:
+		# Determine final state and update runtime panel if present
+		try:
+			from datetime import datetime, timezone
+			from armada.database.broadcast_state import set_broadcast_panel
+			s = await get_broadcast_state()
+			panel_chat = s.get("panel_chat_id")
+			panel_msg = s.get("panel_message_id")
+			total = int(s.get("total", 0) or 0)
+			sent = int(result.get("success", 0))
+			failed = int(result.get("failed", 0))
+			# Determine whether this run was cancelled via stop flag
+			was_cancelled = bool(s.get("stop", False))
+			# Compute runtime duration using stored started_at (if present)
+			started_at = s.get("started_at")
+			if started_at:
+				try:
+					secs = int((datetime.now(timezone.utc) - started_at).total_seconds())
+				except Exception:
+					secs = 0
+			else:
+				secs = 0
+			runtime_str = _format_duration(secs)
+			# Finalized panel text
+			if was_cancelled:
+				final_title = "❌ BROADCAST CANCELLED"
+			else:
+				final_title = "✅ BROADCAST COMPLETED"
+			final_text = (
+				f"{final_title}\n\n"
+				f"📬 Delivered: {sent}\n"
+				f"🪫 Failed: {failed}\n\n"
+				f"📈 Total Processed: {sent + failed} / {total}\n\n"
+				f"⏱ Runtime: {runtime_str}"
+			)
+			final_keyboard = _runtime_keyboard(False)
+			# Replace runtime keyboard with a Close-only keyboard
+			from armada.__init__ import InlineKeyboardMarkup, InlineKeyboardButton
+			final_keyboard = InlineKeyboardMarkup([[InlineKeyboardButton("❌ Close", callback_data="broadcast_runtime:close")]])
+			if panel_chat and panel_msg:
+				try:
+					await client.edit_message_text(int(panel_chat), int(panel_msg), final_text, reply_markup=final_keyboard)
+				except Exception:
+					pass
+		except Exception:
+			pass
+		# Persist final counts and clear running flag
 		await finish_broadcast(int(result.get("success", 0)), int(result.get("failed", 0)))
 		LOCAL_BROADCAST_RUNNING = False
 
@@ -614,14 +661,17 @@ async def broadcast_runtime_control(client, callback_query):
 			from armada.database.broadcast_state import set_broadcast_paused
 
 			await set_broadcast_paused(True)
+			logger.info("[BROADCAST] action=pause requested by user=%s", user_id)
 			await callback_query.answer("⏸ Broadcast paused.")
 		elif action == "resume":
 			from armada.database.broadcast_state import set_broadcast_paused
 
 			await set_broadcast_paused(False)
+			logger.info("[BROADCAST] action=resume requested by user=%s", user_id)
 			await callback_query.answer("▶ Broadcast resumed.")
 		elif action == "cancel":
 			await set_broadcast_stop(True)
+			logger.info("[BROADCAST] action=cancel requested by user=%s", user_id)
 			await callback_query.answer("❌ Broadcast cancel requested.")
 	except Exception:
 		await callback_query.answer()
@@ -639,6 +689,43 @@ async def broadcast_runtime_control(client, callback_query):
 			await client.edit_message_text(int(panel_chat), int(panel_msg), _runtime_text(label, int(s.get("sent", 0)), int(s.get("failed", 0)), total, paused), reply_markup=_runtime_keyboard(paused))
 		except Exception:
 			pass
+	except Exception:
+		pass
+
+
+@bot.on_callback_query(filters.regex(r"^broadcast_runtime:close$"))
+async def broadcast_runtime_close(client, callback_query):
+	if not await enforce_access(client, callback_query):
+		return
+
+	user = getattr(callback_query, "from_user", None)
+	if not user:
+		await callback_query.answer()
+		return
+
+	user_id = int(user.id)
+	if not await is_emperor(user_id):
+		await callback_query.answer("🚫 Emperor access required.", show_alert=True)
+		return
+
+	# Delete the runtime panel message and clear panel pointer in DB
+	try:
+		from armada.database.broadcast_state import set_broadcast_panel
+
+		try:
+			await callback_query.message.delete()
+		except Exception:
+			pass
+
+		try:
+			await set_broadcast_panel(None, None)
+		except Exception:
+			pass
+	except Exception:
+		pass
+
+	try:
+		await callback_query.answer()
 	except Exception:
 		pass
 
@@ -820,6 +907,7 @@ async def stop_broadcast_command(client, message):
 		return
 
 	await set_broadcast_stop(True)
+	logger.info("[BROADCAST] action=cancel requested via /stop by user=%s", getattr(getattr(message, 'from_user', None), 'id', None))
 	if not LOCAL_BROADCAST_RUNNING:
 		# If process restarted, mark stale run as stopped immediately.
 		await finish_broadcast(int(state.get("sent", 0)), int(state.get("failed", 0)))

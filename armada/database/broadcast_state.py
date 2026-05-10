@@ -24,6 +24,7 @@ async def _ensure_doc() -> None:
 				"total": 0,
 				"panel_chat_id": None,
 				"panel_message_id": None,
+				"started_at": None,
 				"updated_at": datetime.now(timezone.utc),
 			}
 		},
@@ -46,6 +47,8 @@ async def get_broadcast_state() -> dict:
 		"total": int(doc.get("total", 0)),
 		"panel_chat_id": doc.get("panel_chat_id"),
 		"panel_message_id": doc.get("panel_message_id"),
+		"started_at": doc.get("started_at"),
+		"updated_at": doc.get("updated_at"),
 	}
 
 
@@ -64,6 +67,7 @@ async def start_broadcast() -> None:
 				"total": 0,
 				"panel_chat_id": None,
 				"panel_message_id": None,
+				"started_at": datetime.now(timezone.utc),
 				"updated_at": datetime.now(timezone.utc),
 			}
 		},

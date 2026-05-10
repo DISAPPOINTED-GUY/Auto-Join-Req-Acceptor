@@ -1,13 +1,44 @@
 import sys
+import asyncio
 
 from armada.__init__ import bot, logger
 from armada.__loader__ import load_modules
+from armada.database.broadcast_state import (
+	finish_broadcast,
+	get_broadcast_state,
+	set_broadcast_panel,
+	set_broadcast_paused,
+	set_broadcast_stop,
+)
+
+
+async def _recover_stale_broadcast_runtime_state() -> None:
+	"""Clear stale persisted broadcast runtime state after process restart."""
+	try:
+		state = await get_broadcast_state()
+		if not bool(state.get("running", False)):
+			return
+
+		sent = int(state.get("sent", 0) or 0)
+		failed = int(state.get("failed", 0) or 0)
+		await finish_broadcast(sent, failed)
+		await set_broadcast_paused(False)
+		await set_broadcast_stop(False)
+		await set_broadcast_panel(None, None)
+		logger.warning("Recovered stale broadcast runtime state after restart.")
+	except Exception:
+		logger.warning("Stale broadcast runtime recovery failed at startup.", exc_info=True)
 
 imported_modules = load_modules()
 logger.info(
 	"All plugins loaded successfully. Modules: %s",
 	imported_modules,
 )
+
+try:
+	asyncio.run(_recover_stale_broadcast_runtime_state())
+except Exception:
+	logger.warning("Startup stale-runtime validation failed.", exc_info=True)
 
 logger.info("Starting bot...")
 try:
