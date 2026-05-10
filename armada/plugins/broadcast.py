@@ -1,4 +1,4 @@
-from armada.__init__ import asyncio, bot, filters, InlineKeyboardMarkup, InlineKeyboardButton, async_user_state_collection, logger
+from armada.__init__ import asyncio, bot, filters, InlineKeyboardMarkup, InlineKeyboardButton, async_user_state_collection, logger, users_collection, active_users_collection, channels_collection
 from armada.database.broadcast_state import (
 	finish_broadcast,
 	get_broadcast_state,
@@ -191,6 +191,28 @@ def _make_state_callbacks(progress_callback, stop_checker):
 	}
 
 
+def _runtime_keyboard(paused: bool) -> InlineKeyboardMarkup:
+	if paused:
+		return InlineKeyboardMarkup(
+			[[InlineKeyboardButton("▶ Resume", callback_data="broadcast_runtime:resume"), InlineKeyboardButton("❌ Cancel", callback_data="broadcast_runtime:cancel")]]
+		)
+	return InlineKeyboardMarkup(
+		[[InlineKeyboardButton("⏸ Pause", callback_data="broadcast_runtime:pause"), InlineKeyboardButton("❌ Cancel", callback_data="broadcast_runtime:cancel")]]
+	)
+
+
+def _runtime_text(label: str, sent: int, failed: int, total: int, paused: bool) -> str:
+	status = "⏸ Paused" if paused else "▶ Running"
+	return (
+		f"📣 Broadcast Runtime\n\n"
+		f"🎯 Audience: {label}\n"
+		f"⏱ Status: {status}\n"
+		f"📦 Total targeted: {total}\n"
+		f"✅ Sent: {sent}\n"
+		f"❌ Failed: {failed}"
+	)
+
+
 async def _run_broadcast(
 	client,
 	audience_type: str,
@@ -214,12 +236,92 @@ async def _run_broadcast(
 		await start_broadcast()
 		LOCAL_BROADCAST_RUNNING = True
 
+	# prepare runtime panel and enhanced state callbacks
+	import time
+	from armada.database.broadcast_state import set_broadcast_paused, set_broadcast_panel, set_broadcast_total
+
+	# compute approximate total target count for this audience
+	total_targets = 0
+	try:
+		if audience_type in ("broadcast_all", "broadcast_normal"):
+			total_targets = await users_collection.count_documents({})
+		elif audience_type == "broadcast_active":
+			active_ids = await channels_collection.distinct("owner_id")
+			if active_ids:
+				total_targets = await users_collection.count_documents({"user_id": {"$in": active_ids}})
+			else:
+				total_targets = 0
+	except Exception:
+		total_targets = 0
+
+	try:
+		await set_broadcast_total(int(total_targets))
+	except Exception:
+		pass
+
+	# Try to create/edit a runtime panel message (throttled updates will edit this)
+	panel_msg = None
+	try:
+		paused_state = bool((await get_broadcast_state()).get("paused", False))
+		label = {
+			"broadcast_all": "📢 All Users",
+			"broadcast_normal": "👤 Normal Users",
+			"broadcast_active": "⚡ Active Users",
+		}.get(audience_type, audience_type)
+		text = _runtime_text(label, 0, 0, int(total_targets or 0), paused_state)
+		try:
+			await status_message.edit_text(text, reply_markup=_runtime_keyboard(paused_state))
+			panel_msg = status_message
+		except Exception:
+			try:
+				panel_msg = await client.send_message(getattr(status_message.chat, 'id', None), text, reply_markup=_runtime_keyboard(paused_state))
+			except Exception:
+				panel_msg = None
+		if panel_msg:
+			try:
+				await set_broadcast_panel(int(panel_msg.chat.id), int(panel_msg.id))
+			except Exception:
+				pass
+	except Exception:
+		panel_msg = None
+
+	last_panel_update = time.time() - 10
+
 	async def progress_callback(sent: int, failed: int):
-		await update_broadcast_progress(sent, failed)
+		# persist counts
+		try:
+			await update_broadcast_progress(sent, failed)
+		except Exception:
+			pass
+
+		# throttled panel edit (max once per 5s)
+		nonlocal last_panel_update
+		now = time.time()
+		if panel_msg and now - last_panel_update >= 5:
+			last_panel_update = now
+			try:
+				s = await get_broadcast_state()
+				paused = bool(s.get("paused", False))
+				total = int(s.get("total", 0) or 0)
+				label = {
+					"broadcast_all": "📢 All Users",
+					"broadcast_normal": "👤 Normal Users",
+					"broadcast_active": "⚡ Active Users",
+				}.get(audience_type, audience_type)
+				await client.edit_message_text(int(panel_msg.chat.id), int(panel_msg.id), _runtime_text(label, int(sent), int(failed), total, paused), reply_markup=_runtime_keyboard(paused))
+			except Exception:
+				pass
 
 	async def stop_checker() -> bool:
-		s = await get_broadcast_state()
-		return bool(s.get("stop", False))
+		# returns True to stop; if paused -> wait until unpaused or stopped
+		while True:
+			s = await get_broadcast_state()
+			if bool(s.get("stop", False)):
+				return True
+			if bool(s.get("paused", False)):
+				await asyncio.sleep(1)
+				continue
+			return False
 
 	broadcast_state = _make_state_callbacks(progress_callback, stop_checker)
 	result = {"success": 0, "failed": 0}
@@ -485,6 +587,58 @@ async def broadcast_target_callback(client, callback_query):
 	await callback_query.answer()
 	try:
 		await callback_query.message.edit_text("Hide forward message?", reply_markup=_forward_choice_keyboard())
+	except Exception:
+		pass
+
+
+
+# Runtime control callbacks: pause / resume / cancel
+@bot.on_callback_query(filters.regex(r"^broadcast_runtime:(pause|resume|cancel)$"))
+async def broadcast_runtime_control(client, callback_query):
+	if not await enforce_access(client, callback_query):
+		return
+
+	user = getattr(callback_query, "from_user", None)
+	if not user:
+		await callback_query.answer()
+		return
+
+	user_id = int(user.id)
+	if not await is_emperor(user_id):
+		await callback_query.answer("🚫 Emperor access required.", show_alert=True)
+		return
+
+	action = callback_query.data.split(":", 1)[1]
+	try:
+		if action == "pause":
+			from armada.database.broadcast_state import set_broadcast_paused
+
+			await set_broadcast_paused(True)
+			await callback_query.answer("⏸ Broadcast paused.")
+		elif action == "resume":
+			from armada.database.broadcast_state import set_broadcast_paused
+
+			await set_broadcast_paused(False)
+			await callback_query.answer("▶ Broadcast resumed.")
+		elif action == "cancel":
+			await set_broadcast_stop(True)
+			await callback_query.answer("❌ Broadcast cancel requested.")
+	except Exception:
+		await callback_query.answer()
+
+	# update the runtime panel display if present
+	try:
+		s = await get_broadcast_state()
+		panel_chat = s.get("panel_chat_id")
+		panel_msg = s.get("panel_message_id")
+		paused = bool(s.get("paused", False))
+		total = int(s.get("total", 0) or 0)
+		label = "Broadcast"
+		try:
+			# attempt to derive label from existing message text if possible
+			await client.edit_message_text(int(panel_chat), int(panel_msg), _runtime_text(label, int(s.get("sent", 0)), int(s.get("failed", 0)), total, paused), reply_markup=_runtime_keyboard(paused))
+		except Exception:
+			pass
 	except Exception:
 		pass
 
