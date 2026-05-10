@@ -29,16 +29,30 @@ async def _recover_stale_broadcast_runtime_state() -> None:
 	except Exception:
 		logger.warning("Stale broadcast runtime recovery failed at startup.", exc_info=True)
 
+
+def _run_startup_recovery() -> None:
+	"""Run async startup recovery without breaking the main event loop expected by Pyrogram."""
+	loop = asyncio.new_event_loop()
+	try:
+		asyncio.set_event_loop(loop)
+		loop.run_until_complete(_recover_stale_broadcast_runtime_state())
+	except Exception:
+		logger.warning("Startup stale-runtime validation failed.", exc_info=True)
+	finally:
+		try:
+			loop.close()
+		except Exception:
+			pass
+		# Pyrogram's bot.run() uses asyncio.get_event_loop(), so ensure one exists.
+		asyncio.set_event_loop(asyncio.new_event_loop())
+
 imported_modules = load_modules()
 logger.info(
 	"All plugins loaded successfully. Modules: %s",
 	imported_modules,
 )
 
-try:
-	asyncio.run(_recover_stale_broadcast_runtime_state())
-except Exception:
-	logger.warning("Startup stale-runtime validation failed.", exc_info=True)
+_run_startup_recovery()
 
 logger.info("Starting bot...")
 try:
