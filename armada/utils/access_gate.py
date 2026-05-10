@@ -3,7 +3,6 @@ from armada.database.users import add_user
 from armada.utils.auth import is_active_user
 from armada.utils.channel_reconcile import reconcile_active_user_channels
 from armada.utils.force_sub import check_force_sub, clear_force_sub_prompt, send_force_sub_prompt
-from armada.utils.command_cooldown import check_command_cooldown
 
 
 _SKIP_RECONCILE_COMMANDS = {"start", "help"}
@@ -30,59 +29,6 @@ async def enforce_access(client, update) -> bool:
 
 		if user_id in EMPERORS:
 			return True
-
-		# Lightweight modular command cooldown check (fail-open)
-		try:
-			# derive simple command/data values for cooldown check
-			command = ""
-			data = ""
-			try:
-				command_list = getattr(update, "command", None) or []
-				if command_list:
-					command = str(command_list[0]).lower()
-			except Exception:
-				command = ""
-			try:
-				data = str(getattr(update, "data", "") or "")
-			except Exception:
-				data = ""
-
-			allowed, remaining, lifted = await check_command_cooldown(int(user_id), command=command, data=data)
-		except Exception:
-			logger.exception("command cooldown check raised — failing open")
-			allowed, remaining, lifted = True, 0, False
-
-		if not allowed:
-			# Inform user of cooldown; prefer direct DM to user to avoid UI disruption
-			try:
-				cooldown_text = (
-					"🧿 Slow down lil bro\n\n"
-					"You overloaded the command lane 💀\n\n"
-					f"Cooldown:\n{int(remaining)} seconds\n\n"
-					"Spam again and the timeout gets uglier 😭⚡"
-				)
-				# attempt to send an answer if this is a callback_query
-				if getattr(update, "answer", None) is not None:
-					try:
-						await update.answer(cooldown_text, show_alert=True)
-					except Exception:
-						await client.send_message(int(user_id), cooldown_text)
-				else:
-					await client.send_message(int(user_id), cooldown_text)
-			except Exception:
-				logger.exception("failed to notify user about cooldown")
-			return False
-
-		if lifted:
-			try:
-				lifted_text = (
-					"⚡ Cooldown lifted\n\n"
-					"You can use the bot again.\n\n"
-					"Try not to fight the command buttons this time 😭"
-				)
-				await client.send_message(int(user_id), lifted_text)
-			except Exception:
-				pass
 
 		user_doc = await users_collection.find_one({"user_id": int(user_id)}, {"_id": 1})
 		user_exists = bool(user_doc)
