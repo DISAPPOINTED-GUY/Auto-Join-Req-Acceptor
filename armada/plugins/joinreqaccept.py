@@ -428,14 +428,8 @@ async def join_request_handler(client, request):
 					await increment_total_channels()
 			except Exception as exc:
 				logger.warning("[JOIN_REQ] channel=%s action=increment_global result=failed: %s", channel_id, exc)
-			try:
-				await safe_send_message(
-					client,
-					owner_id,
-					"🎉 **Auto-Accept System Activated!** 🎉\n\n 🤖 Join requests will be handled automatically ⚡\n\n💡 **Help Menu:**\n**/help - Explore all features**",
-				)
-			except Exception:
-				pass
+			# Onboarding notification moved to lifecycle bootstrap (channel_add).
+			# joinreqaccept retains minimal self-heal (record creation/stat increments)
 		channel_total = await increment_channel_accept_count(channel_id)
 		await increment_total_accepted()
 		await check_and_log_milestone(client, owner_id, channel_id, accepted_count=channel_total)

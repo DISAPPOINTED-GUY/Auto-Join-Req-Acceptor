@@ -17,6 +17,7 @@ from armada.utils.auth import is_active_user
 from armada.utils.channel_logger import log_channel_initial
 from armada.utils.channel_reconcile import ensure_reconcile_worker, transition_channel_to_active
 from armada.utils.channel_utils import cache_channel_title_if_missing
+from armada.utils.message_safe import safe_send_message
 from armada.utils.force_sub import check_force_sub, get_invite_links
 
 
@@ -156,6 +157,16 @@ async def channel_add_handler(client, update):
 				await transition_channel_to_active(channel_id, reason="bot_admin_access_restored")
 			except Exception:
 				logger.warning("[CHANNEL_STATE] channel=%s action=restore_active result=failed", channel_id, exc_info=True)
+			# Send onboarding/restoration notification to owner (lifecycle-driven bootstrap)
+			try:
+				await safe_send_message(
+					client,
+					owner_id,
+					"🎉 **Auto-Accept System Activated!** 🎉\n\n 🤖 Join requests will be handled automatically ⚡\n\n💡 Use Help Menu:\n/help - **To explore all features**",
+				)
+			except Exception:
+				# Non-fatal: log at debug/info elsewhere if needed
+				pass
 			return
 
 		await upsert_pending_channel(

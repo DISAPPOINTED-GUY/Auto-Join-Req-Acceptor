@@ -110,6 +110,30 @@ async def ensure_channel_record(
 	return result.upserted_id is not None
 
 
+async def ensure_channel_registered(
+	channel_id: int,
+	owner_id: int | None = None,
+	link: str | None = None,
+	channel_title: str | None = None,
+	channel_username: str | None = None,
+	chat_type: str | None = None,
+) -> bool:
+	"""Compatibility wrapper: ensure channel exists and return True when newly created.
+
+	This function exists to be a clear lifecycle/bootstrap entry used by
+	plugins that want to register channels without reaching into lower-level
+	DB details.
+	"""
+	return await ensure_channel_record(
+		channel_id,
+		owner_id=owner_id,
+		link=link,
+		channel_title=channel_title,
+		channel_username=channel_username,
+		chat_type=chat_type,
+	)
+
+
 async def update_category(channel_id: int, category: str) -> None:
 	await _ensure_indexes()
 	await channels_collection.update_one(
