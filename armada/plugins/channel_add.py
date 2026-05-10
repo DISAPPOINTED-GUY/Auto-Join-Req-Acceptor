@@ -2,7 +2,7 @@ import asyncio
 
 from armada.__init__ import InlineKeyboardButton, InlineKeyboardMarkup, bot, filters, logger
 from armada.database.active_users import add_channel
-from armada.database.channels import ensure_channel_record
+from armada.database.channels import ensure_channel_record, get_channel
 from armada.database.pending_channels import (
 	delete_pending_channel,
 	get_pending_channel,
@@ -153,16 +153,26 @@ async def channel_add_handler(client, update):
 						await increment_total_channels()
 			except Exception as exc:
 				logger.warning("Failed to update channel record / increment count: %s", exc)
+			channel_doc = await get_channel(channel_id)
+			lifecycle_state = str(((channel_doc or {}).get("lifecycle") or {}).get("state") or "").lower()
+			channel_display_name = channel_title or (f"@{channel_username}" if channel_username else None) or getattr(chat, "title", None) or "this channel/group"
+			notification_text = (
+				f"🎉 **Bot Restored**🎉\n\n"
+				f"The bot was added back to **{channel_display_name}**✅\n\n"
+				"🤖 Join requests will be handled automatically ⚡"
+				if lifecycle_state in {"phantom", "ghosted"}
+				else "🎉 **Auto-Accept System Activated!** 🎉\n\n 🤖 Join requests will be handled automatically ⚡\n\n💡 Use Help Menu:\n/help - **To explore all features**"
+			)
 			try:
 				await transition_channel_to_active(channel_id, reason="bot_admin_access_restored")
 			except Exception:
 				logger.warning("[CHANNEL_STATE] channel=%s action=restore_active result=failed", channel_id, exc_info=True)
-			# Send onboarding/restoration notification to owner (lifecycle-driven bootstrap)
+			# Send onboarding/restoration notification to owner using the same dispatch flow.
 			try:
 				await safe_send_message(
 					client,
 					owner_id,
-					"🎉 **Auto-Accept System Activated!** 🎉\n\n 🤖 Join requests will be handled automatically ⚡\n\n💡 Use Help Menu:\n/help - **To explore all features**",
+					notification_text,
 				)
 			except Exception:
 				# Non-fatal: log at debug/info elsewhere if needed

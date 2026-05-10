@@ -147,7 +147,9 @@ async def join_request_handler(client, request):
 		# delivering the same join request after approval.
 		try:
 			member = await client.get_chat_member(channel_id, user_id)
-			member_status = getattr(member, "status", "").lower()
+			raw_member_status = getattr(member, "status", None)
+			member_status_value = getattr(raw_member_status, "value", raw_member_status)
+			member_status = str(member_status_value or "").lower()
 			if member_status in {"member", "administrator", "creator"}:
 				async with _PROCESSING_LOCK:
 					_PROCESSING.discard(processing_key)
