@@ -1,4 +1,4 @@
-from armada.__init__ import InlineKeyboardButton, InlineKeyboardMarkup, async_user_state_collection, bot, filters, logger
+from armada.__init__ import InlineKeyboardButton, InlineKeyboardMarkup, async_user_state_collection, bot, channels_collection, filters, logger
 from armada.database.active_users import set_status as set_channel_status, get_user_notifications_enabled, get_channel_status
 from armada.database.pending_paused import clear_channel as clear_pending_channel, get_pending_users, remove_pending_user
 from armada.utils.channel_notifications import get_channel_notification, set_channel_notification
@@ -6,6 +6,7 @@ from armada.database.system import increment_total_accepted_by
 from armada.database.user_channels import get_user_channels as get_user_channels_data
 from armada.utils.access_gate import enforce_access
 from armada.utils.channel_utils import can_control_channel, cache_channel_title_if_missing, get_channel_name, resolve_channel
+from armada.utils.channel_reconcile import transition_channel_to_phantom
 from armada.utils.ui_builder import build_channel_keyboard
 
 
@@ -122,8 +123,44 @@ async def _get_normalized_user_channels(client, user_id: int) -> list[dict]:
 		user_id,
 		len(raw_channels or []),
 	)
+
+	# Opportunistic lifecycle cleanup for selector flows:
+	# validate only channels we may show, once per channel per flow.
+	channel_ids: list[int] = []
+	seen_ids: set[int] = set()
+	for channel in raw_channels or []:
+		if not isinstance(channel, dict):
+			continue
+		try:
+			cid = int(channel.get("channel_id"))
+		except (TypeError, ValueError):
+			continue
+		if cid in seen_ids:
+			continue
+		seen_ids.add(cid)
+		channel_ids.append(cid)
+
+	doc_map: dict[int, dict] = {}
+	if channel_ids:
+		try:
+			docs = await channels_collection.find(
+				{"channel_id": {"$in": channel_ids}},
+				{"_id": 0, "channel_id": 1, "owner_id": 1, "lifecycle": 1, "channel_title": 1, "channel_username": 1},
+			).to_list(length=len(channel_ids))
+			doc_map = {int(doc.get("channel_id")): doc for doc in (docs or []) if doc.get("channel_id") is not None}
+		except Exception:
+			doc_map = {}
+
+	bot_id = None
+	try:
+		me = await client.get_me()
+		bot_id = int(me.id)
+	except Exception:
+		bot_id = None
+
 	channels = []
 	excluded = []
+	processed_ids: set[int] = set()
 	for channel in raw_channels or []:
 		if not isinstance(channel, dict):
 			continue
@@ -132,6 +169,9 @@ async def _get_normalized_user_channels(client, user_id: int) -> list[dict]:
 			channel_id = int(channel.get("channel_id"))
 		except (TypeError, ValueError):
 			continue
+		if channel_id in processed_ids:
+			continue
+		processed_ids.add(channel_id)
 
 		status = str(
 			channel.get("lifecycle_state")
@@ -141,6 +181,54 @@ async def _get_normalized_user_channels(client, user_id: int) -> list[dict]:
 		if status in {"phantom", "ghosted"}:
 			excluded.append((channel_id, status))
 			continue
+
+		doc = doc_map.get(channel_id) or {}
+		doc_state = str(((doc.get("lifecycle") or {}).get("state") or "")).lower()
+		if doc_state in {"phantom", "ghosted"}:
+			excluded.append((channel_id, doc_state))
+			try:
+				await set_channel_status(int(user_id), int(channel_id), doc_state)
+			except Exception:
+				pass
+			continue
+
+		# Required operational validation for selectable channels.
+		# If admin access is gone or channel is invalid, transition to phantom and exclude.
+		if bot_id is not None:
+			is_operational = True
+			try:
+				member = await client.get_chat_member(int(channel_id), int(bot_id))
+				raw_member_status = getattr(member, "status", "")
+				member_status = str(getattr(raw_member_status, "value", raw_member_status)).lower()
+				is_operational = member_status in {"administrator", "owner", "creator"}
+			except Exception:
+				is_operational = False
+
+			if not is_operational:
+				reason = "selector_validation_admin_access_lost"
+				try:
+					resolved_owner_id = doc.get("owner_id")
+					resolved_owner_id = int(resolved_owner_id) if resolved_owner_id is not None else int(user_id)
+				except Exception:
+					resolved_owner_id = int(user_id)
+				try:
+					await transition_channel_to_phantom(
+						client,
+						int(channel_id),
+						reason=reason,
+						channel_doc=(doc if doc else None),
+						owner_id=resolved_owner_id,
+						notify_owner=False,
+					)
+				except Exception:
+					pass
+				try:
+					await set_channel_status(int(user_id), int(channel_id), "phantom")
+				except Exception:
+					pass
+				excluded.append((channel_id, "operational_check_failed"))
+				logger.info("[CONTROL] selector_cleanup user=%s channel=%s action=exclude reason=operational_check_failed", user_id, channel_id)
+				continue
 
 		channel_name = str(channel.get("channel_title") or "").strip() or None
 		if channel_name:
