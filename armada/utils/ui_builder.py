@@ -62,3 +62,7 @@ def build_stats_channel_keyboard(channels: list, back_callback: str = None) -> I
 		buttons.append([InlineKeyboardButton("🔙 Back", callback_data=back_callback)])
 
 	return InlineKeyboardMarkup(buttons)
+
+
+def build_cooldown_keyboard() -> InlineKeyboardMarkup:
+	return InlineKeyboardMarkup([[InlineKeyboardButton("🔄 Refresh Timer", callback_data="cooldown:refresh")]])

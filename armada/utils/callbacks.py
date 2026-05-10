@@ -15,6 +15,7 @@ from armada.database.users import update_last_active
 from armada.database.user_channels import get_user_channels
 from armada.resources.texts.others import *
 from armada.utils.channel_utils import resolve_owner_id
+from armada.utils.command_cooldown import refresh_cooldown_notice
 from armada.utils.ui_builder import build_stats_channel_keyboard
 from armada.utils.message_safe import safe_send_message
 from pyrogram.errors import MessageNotModified
@@ -305,6 +306,20 @@ async def verify_force_sub_callback(client, callback_query):
         pass
     await callback_query.answer("⚠️ Please join all required channels first.", show_alert=True)
 
+
+
+@bot.on_callback_query(filters.regex(r"^cooldown:refresh$"))
+async def cooldown_refresh_callback(client, callback_query):
+    user = getattr(callback_query, "from_user", None)
+    if not user:
+        await callback_query.answer()
+        return
+
+    refreshed = await refresh_cooldown_notice(client, callback_query.message, int(user.id))
+    try:
+        await callback_query.answer("Timer refreshed" if refreshed else "Cooldown already expired", show_alert=False)
+    except Exception:
+        pass
 
 
 @bot.on_callback_query(filters.regex(r"^close$"))

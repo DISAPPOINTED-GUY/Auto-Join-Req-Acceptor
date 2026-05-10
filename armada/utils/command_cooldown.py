@@ -5,13 +5,19 @@ import time
 from collections import deque
 from math import ceil
 
-from armada.__init__ import EMPERORS, logger
+from pyrogram.enums import ParseMode
+
+from armada.__init__ import EMPERORS, active_users_collection, logger
+from armada.utils.ui_builder import build_cooldown_keyboard
 
 _STATE_LOCK = asyncio.Lock()
 _STATE: dict[int, dict[str, object]] = {}
 
+_NOTICE_THROTTLE_SECONDS = 5
 _SPAM_WINDOW_SECONDS = 10
 _SPAM_THRESHOLD = 3
+_ACTIVE_OPERATOR_SPAM_WINDOW_SECONDS = 10
+_ACTIVE_OPERATOR_SPAM_THRESHOLD = 4
 
 _STRIKE_DURATIONS = {
 	1: 30,
@@ -32,6 +38,17 @@ _EXCLUDED_COMMANDS = {
 _MAX_TIMESTAMP_HISTORY = 5
 
 
+async def _is_active_operator(user_id: int) -> bool:
+	try:
+		doc = await active_users_collection.find_one(
+			{"user_id": int(user_id), "channels.0": {"$exists": True}},
+			{"_id": 1},
+		)
+		return bool(doc)
+	except Exception:
+		return False
+
+
 def _normalize_command(command: str | None) -> str:
 	text = str(command or "").strip().lower()
 	if text.startswith("/"):
@@ -42,10 +59,10 @@ def _normalize_command(command: str | None) -> str:
 def _format_cooldown_duration(seconds: int) -> str:
 	value = max(0, int(seconds))
 	if value < 60:
-		return f"{value} seconds"
+		return f"{value}s"
 
 	minutes = ceil(value / 60)
-	return f"{minutes} minute{'s' if minutes != 1 else ''}"
+	return f"{minutes}m"
 
 
 def _strike_duration_seconds(strike_level: int) -> int:
@@ -62,9 +79,139 @@ def _ensure_state(user_id: int) -> dict[str, object]:
 			"strike_level": 0,
 			"blocked_until": 0.0,
 			"last_violation_at": 0.0,
+			"notice": None,
 		}
 		_STATE[int(user_id)] = state
 	return state
+
+
+async def _get_policy(user_id: int) -> tuple[int, int]:
+	if int(user_id) in EMPERORS:
+		return 0, 0
+	if await _is_active_operator(int(user_id)):
+		return _ACTIVE_OPERATOR_SPAM_WINDOW_SECONDS, _ACTIVE_OPERATOR_SPAM_THRESHOLD
+	return _SPAM_WINDOW_SECONDS, _SPAM_THRESHOLD
+
+
+async def get_current_cooldown_remaining(user_id: int) -> int:
+	try:
+		if int(user_id) in EMPERORS:
+			return 0
+		now = time.time()
+		async with _STATE_LOCK:
+			state = _ensure_state(int(user_id))
+			blocked_until = float(state.get("blocked_until", 0.0) or 0.0)
+			if blocked_until <= now:
+				return 0
+			return max(1, int(ceil(blocked_until - now)))
+	except Exception:
+		return 0
+
+
+async def clear_cooldown_notice(user_id: int) -> None:
+	async with _STATE_LOCK:
+		state = _ensure_state(int(user_id))
+		state["notice"] = None
+
+
+async def _render_cooldown_notice(client, *, user_id: int, chat_id: int | None, text: str, force: bool = False, message=None) -> bool:
+	now = time.time()
+	keyboard = build_cooldown_keyboard()
+	async with _STATE_LOCK:
+		state = _ensure_state(int(user_id))
+		notice = state.get("notice") or {}
+		last_edit_at = float(notice.get("last_edit_at", 0.0) or 0.0)
+		stored_chat_id = notice.get("chat_id")
+		stored_message_id = notice.get("message_id")
+		should_throttle = (not force) and last_edit_at and now - last_edit_at < _NOTICE_THROTTLE_SECONDS
+		use_message = message is not None
+		can_edit_stored = stored_chat_id is not None and stored_message_id is not None and int(stored_chat_id) == int(chat_id or stored_chat_id)
+
+	if should_throttle:
+		return False
+
+	try:
+		if use_message:
+			edited = await message.edit_text(text, reply_markup=keyboard, parse_mode=ParseMode.MARKDOWN)
+			async with _STATE_LOCK:
+				state = _ensure_state(int(user_id))
+				state["notice"] = {
+					"chat_id": int(getattr(getattr(message, "chat", None), "id", chat_id or 0) or 0),
+					"message_id": int(getattr(message, "id", 0) or 0),
+					"last_edit_at": now,
+				}
+			return edited is not None
+
+		if can_edit_stored:
+			edited = await client.edit_message_text(
+				int(stored_chat_id),
+				int(stored_message_id),
+				text,
+				reply_markup=keyboard,
+				parse_mode=ParseMode.MARKDOWN,
+			)
+			async with _STATE_LOCK:
+				state = _ensure_state(int(user_id))
+				state["notice"] = {
+					"chat_id": int(stored_chat_id),
+					"message_id": int(stored_message_id),
+					"last_edit_at": now,
+				}
+			return edited is not None
+
+		if chat_id is None:
+			return False
+		sent = await client.send_message(int(chat_id), text, reply_markup=keyboard, parse_mode=ParseMode.MARKDOWN)
+		if sent:
+			async with _STATE_LOCK:
+				state = _ensure_state(int(user_id))
+				state["notice"] = {
+					"chat_id": int(chat_id),
+					"message_id": int(getattr(sent, "id", 0) or 0),
+					"last_edit_at": now,
+				}
+			return True
+		return False
+	except Exception:
+		return False
+
+
+def format_cooldown_message(remaining_seconds: int) -> str:
+	duration = _format_cooldown_duration(remaining_seconds)
+	return (
+		"⚠️ COMMAND COOLDOWN ACTIVE\n\n"
+		"**Spam detected.**\n"
+		"You're temporarily rate limited.\n\n"
+		f"⏳ Time Left: {duration}\n"
+		"📈 Next violation escalates punishment.\n\n"
+		"Try touching grass for a moment 💀"
+	)
+
+
+def format_cooldown_lifted_message() -> str:
+	return (
+		"⚡ Cooldown lifted\n\n"
+		"You can use the bot again.\n\n"
+		"Try not to fight the command buttons this time 😭"
+	)
+
+
+async def publish_cooldown_notice(client, update, user_id: int, remaining_seconds: int | None = None, *, force: bool = False) -> bool:
+	chat = getattr(update, "chat", None)
+	chat_id = getattr(chat, "id", None)
+	if remaining_seconds is None:
+		remaining_seconds = await get_current_cooldown_remaining(int(user_id))
+	text = format_cooldown_message(int(remaining_seconds))
+	return await _render_cooldown_notice(client, user_id=int(user_id), chat_id=int(chat_id) if chat_id is not None else None, text=text, force=force, message=None)
+
+
+async def refresh_cooldown_notice(client, message, user_id: int) -> bool:
+	remaining_seconds = await get_current_cooldown_remaining(int(user_id))
+	if remaining_seconds <= 0:
+		await clear_cooldown_notice(int(user_id))
+		return False
+	text = format_cooldown_message(int(remaining_seconds))
+	return await _render_cooldown_notice(client, user_id=int(user_id), chat_id=int(getattr(getattr(message, "chat", None), "id", 0) or 0), text=text, force=True, message=message)
 
 
 async def check_command_cooldown(user_id: int, command: str | None = None, data: str | None = None) -> tuple[bool, int, bool]:
@@ -75,6 +222,10 @@ async def check_command_cooldown(user_id: int, command: str | None = None, data:
 
 		cmd = _normalize_command(command)
 		if not cmd or cmd in _EXCLUDED_COMMANDS:
+			return True, 0, False
+
+		window_seconds, threshold = await _get_policy(int(user_id))
+		if threshold <= 0:
 			return True, 0, False
 
 		now = time.time()
@@ -99,7 +250,7 @@ async def check_command_cooldown(user_id: int, command: str | None = None, data:
 				state["strike_level"] = strike_level
 				state["last_violation_at"] = now
 
-			# Active cooldown.
+			# Active cooldown: suppress repeated escalation and repeated penalties.
 			if blocked_until > now:
 				remaining = max(1, int(ceil(blocked_until - now)))
 				return False, remaining, False
@@ -111,10 +262,10 @@ async def check_command_cooldown(user_id: int, command: str | None = None, data:
 
 			# Rolling timestamp window.
 			timestamps.append(now)
-			while timestamps and now - timestamps[0] > _SPAM_WINDOW_SECONDS:
+			while timestamps and now - timestamps[0] > window_seconds:
 				timestamps.popleft()
 
-			if len(timestamps) >= _SPAM_THRESHOLD:
+			if len(timestamps) >= threshold:
 				strike_level = int(state.get("strike_level", 0) or 0) + 1
 				duration = _strike_duration_seconds(strike_level)
 				state["strike_level"] = strike_level
@@ -122,10 +273,12 @@ async def check_command_cooldown(user_id: int, command: str | None = None, data:
 				state["last_violation_at"] = now
 				timestamps.clear()
 				logger.info(
-					"[COOLDOWN] user=%s action=triggered strike=%s duration=%ss",
+					"[COOLDOWN] user=%s action=triggered strike=%s duration=%ss threshold=%s window=%ss",
 					int(user_id),
 					strike_level,
 					duration,
+					threshold,
+					window_seconds,
 				)
 				return False, duration, False
 
@@ -133,21 +286,3 @@ async def check_command_cooldown(user_id: int, command: str | None = None, data:
 	except Exception as exc:
 		logger.exception("command cooldown check failed: %s", exc)
 		return True, 0, False
-
-
-def format_cooldown_message(remaining_seconds: int) -> str:
-	duration = _format_cooldown_duration(remaining_seconds)
-	return (
-		"🧿 Slow down lil bro\n\n"
-		"You overloaded the command lane 💀\n\n"
-		f"Cooldown:\n{duration}\n\n"
-		"Spam again and the timeout gets uglier 😭⚡"
-	)
-
-
-def format_cooldown_lifted_message() -> str:
-	return (
-		"⚡ Cooldown lifted\n\n"
-		"You can use the bot again.\n\n"
-		"Try not to fight the command buttons this time 😭"
-	)

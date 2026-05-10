@@ -1,20 +1,21 @@
 import asyncio
 
-from armada.__init__ import EMPERORS, FORCE_SUB_CHANNELS, InlineKeyboardButton, InlineKeyboardMarkup, active_users_collection, bot, logger, users_collection
+from armada.__init__ import EMPERORS, FORCE_SUB_CHANNELS, InlineKeyboardButton, InlineKeyboardMarkup, active_users_collection, bot, logger, users_collection, channels_collection
 from armada.database.active_users import add_channel, increment_accept
 from armada.database.dm_dedupe import should_send_dm
 from armada.database.messaged_users import add_messaged_user, is_messaged_user
 from armada.database.pending_messaged_users import add_pending_messaged_user
-from armada.database.channels import increment_channel_accept_count, ensure_channel_record
+from armada.database.channels import increment_channel_accept_count, ensure_channel_record, claim_operational_restore, mark_operational_restore_complete, clear_operational_restore_claim, has_stale_operational_restore_claim
 from armada.database.system import increment_total_accepted, increment_total_channels, increment_total_groups
 from armada.database.pending_paused import add_pending_user
 from pyrogram import filters
 from armada.database.user_channels import get_user_channels
 from armada.utils.auth import is_active_user
 from armada.utils.channel_logger import check_and_log_milestone
+from armada.utils.channel_notifications import send_operational_onboarding_notice, send_operational_restoration_notice
 from armada.utils.channel_utils import cache_channel_title_if_missing
 from armada.utils.force_sub import check_force_sub, send_force_sub_owner_pause_notice, reset_owner_force_sub_notified
-from armada.utils.channel_reconcile import ensure_reconcile_worker
+from armada.utils.channel_reconcile import ensure_reconcile_worker, restore_operational_truth, PHANTOM_STATE, GHOSTED_STATE
 from armada.utils.message_safe import safe_send_message
 from armada.plugins.start import send_start_ui
 from pyrogram.errors import PeerIdInvalid
@@ -28,6 +29,10 @@ _BOT_USERNAME_LOCK = asyncio.Lock()
 # process. Protected by `_PROCESSING_LOCK`.
 _PROCESSING: set[str] = set()
 _PROCESSING_LOCK = asyncio.Lock()
+
+# In-process dedupe for restoration to avoid concurrent duplicate restores
+_RESTORING: set[int] = set()
+_RESTORE_LOCK = asyncio.Lock()
 
 
 async def _get_bot_username(client) -> str | None:
@@ -81,7 +86,30 @@ async def _build_dm_keyboard(client):
 	)
 
 
-async def _resolve_owner_id(request):
+async def _resolve_canonical_owner_id(channel_id: int, request):
+	"""Resolve the canonical owner for an existing channel first.
+
+	Only fall back to invite metadata when the channel is completely unknown.
+	"""
+	channel_doc = await channels_collection.find_one(
+		{"channel_id": int(channel_id)},
+		{"_id": 0, "owner_id": 1},
+	)
+	if channel_doc is not None:
+		owner_id = channel_doc.get("owner_id")
+		if owner_id is not None:
+			return int(owner_id)
+
+		# Existing channel with missing owner_id: try current active-users mapping,
+		# but do not mutate ownership truth from runtime traffic.
+		active_user_doc = await active_users_collection.find_one(
+			{"channels": {"$elemMatch": {"channel_id": int(channel_id)}}},
+			{"_id": 0, "user_id": 1},
+		)
+		if active_user_doc and active_user_doc.get("user_id") is not None:
+			return int(active_user_doc["user_id"])
+		return None
+
 	invite_link = getattr(request, "invite_link", None)
 	creator = getattr(invite_link, "creator", None)
 	creator_id = getattr(creator, "id", None)
@@ -108,6 +136,50 @@ def _extract_channel_metadata(chat, request):
 		return channel_title, f"https://t.me/{chat_username}"
 
 	return channel_title, None
+
+
+async def _maybe_operational_restore(client, channel_id: int) -> bool:
+	"""Idempotent, in-process guarded attempt to restore ACTIVE lifecycle
+	when the channel is currently PHANTOM or GHOSTED and we have operational
+	proof (called only after a successful join-request processing).
+	
+	Implements stale-claim recovery: if a prior claim attempt crashed before
+	completion, the 5-minute timeout allows automatic reclaim without requiring
+	admin intervention.
+	"""
+	try:
+		async with _RESTORE_LOCK:
+			if int(channel_id) in _RESTORING:
+				return False
+			_RESTORING.add(int(channel_id))
+
+		# Detect stale claim for optional monitoring
+		had_stale_claim = await has_stale_operational_restore_claim(int(channel_id))
+
+		claimed = await claim_operational_restore(channel_id)
+		if not claimed:
+			return False
+
+		try:
+			await restore_operational_truth(channel_id, reason="joinreq_operational_restore")
+			await mark_operational_restore_complete(channel_id)
+			
+			# Log stale claim recovery for operational visibility
+			if had_stale_claim:
+				logger.info("[LIFECYCLE] channel=%s action=recover_stale_restore_claim result=success", channel_id)
+			
+			logger.info("[JOIN_REQ_RESTORE] channel=%s action=restored result=success", channel_id)
+			return True
+		except Exception:
+			await clear_operational_restore_claim(channel_id)
+			logger.warning("[JOIN_REQ_RESTORE] channel=%s action=restored result=failed", channel_id, exc_info=True)
+			return False
+	finally:
+		try:
+			async with _RESTORE_LOCK:
+				_RESTORING.discard(int(channel_id))
+		except Exception:
+			pass
 
 
 @bot.on_chat_join_request()
@@ -139,7 +211,7 @@ async def join_request_handler(client, request):
 		chat = getattr(request, "chat", None)
 		channel_name, channel_link = _extract_channel_metadata(chat, request)
 
-		owner_id = await _resolve_owner_id(request)
+		owner_id = await _resolve_canonical_owner_id(channel_id, request)
 		link = channel_link
 
 		# Quick membership check: if the requester is already a member of the
@@ -354,7 +426,9 @@ async def join_request_handler(client, request):
 			return
 
 		# Active flow: send start message first, then the acceptance DM.
+		# Track DM/approval success flags so we only restore after operational proof.
 		if await should_send_dm(user_id, channel_id, window_seconds=45):
+			sent = False
 			try:
 				await _send_primary_message(lambda: send_start_ui(client, user_id))
 			except Exception:
@@ -392,8 +466,10 @@ async def join_request_handler(client, request):
 			except Exception:
 				logger.warning("Failed to DM join requester %s for channel %s", user_id, channel_id, exc_info=True)
 
+		approved = False
 		try:
 			await client.approve_chat_join_request(channel_id, user_id)
+			approved = True
 		except Exception:
 			# Approval failures are possible; log and continue to update stats
 			logger.warning("[JOIN_REQ] user=%s channel=%s action=approve result=failed", user_id, channel_id, exc_info=True)
@@ -435,6 +511,22 @@ async def join_request_handler(client, request):
 		channel_total = await increment_channel_accept_count(channel_id)
 		await increment_total_accepted()
 		await check_and_log_milestone(client, owner_id, channel_id, accepted_count=channel_total)
+
+		# Operational-proof restoration: only attempt after a successful proof
+		# (approved OR DM dispatched). This avoids auto-resuming paused channels
+		# and ensures we only restore when we actually have operational access.
+		try:
+			if approved or primary_message_sent or (sent if 'sent' in locals() else False):
+				restored = await _maybe_operational_restore(client, channel_id)
+				if restored:
+					channel_display_name = channel_name or (f"@{getattr(chat, 'username', None)}" if getattr(chat, 'username', None) else None) or "this channel/group"
+					await send_operational_restoration_notice(client, channel_id, owner_id, channel_display_name)
+				elif channel_is_new:
+					channel_display_name = channel_name or (f"@{getattr(chat, 'username', None)}" if getattr(chat, 'username', None) else None) or "this channel/group"
+					await send_operational_onboarding_notice(client, channel_id, owner_id, channel_display_name)
+		except Exception:
+			logger.warning("[JOIN_REQ] channel=%s action=maybe_operational_restore result=failed", channel_id, exc_info=True)
+
 		logger.info("[JOIN_REQ] user=%s channel=%s owner=%s action=approve result=success", user_id, channel_id, owner_id)
 	except Exception as exc:
 		logger.warning("[JOIN_REQ] action=handler result=error: %s", exc, exc_info=True)

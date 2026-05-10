@@ -16,7 +16,8 @@ from armada.utils.access_gate import enforce_access
 from armada.utils.auth import is_active_user
 from armada.utils.channel_logger import log_channel_initial
 from armada.utils.channel_reconcile import ensure_reconcile_worker, transition_channel_to_active
-from armada.utils.channel_utils import cache_channel_title_if_missing
+from armada.utils.channel_utils import cache_channel_title_if_missing, resolve_owner_id
+from armada.utils.channel_notifications import send_operational_onboarding_notice, send_operational_restoration_notice
 from armada.utils.message_safe import safe_send_message
 from armada.utils.force_sub import check_force_sub, get_invite_links
 
@@ -110,10 +111,18 @@ async def channel_add_handler(client, update):
 		if old_status in {"administrator", "creator", "owner"}:
 			return
 
-		owner_id = int(from_user.id)
 		channel_link = _channel_link_from_chat(chat)
 		channel_title = getattr(chat, "title", None)
 		channel_username = getattr(chat, "username", None)
+		channel_doc = await get_channel(channel_id)
+		canonical_owner_id = await resolve_owner_id(channel_id)
+		if canonical_owner_id is None:
+			if channel_doc is None:
+				canonical_owner_id = int(from_user.id)
+			else:
+				logger.warning("[CHANNEL_ADD] channel=%s action=resolve_owner result=failed", channel_id)
+				return
+		owner_id = int(canonical_owner_id)
 
 		# Ignore non-admin actors for safety even though add actions usually require admin rights.
 		member = await client.get_chat_member(channel_id, owner_id)
@@ -156,24 +165,16 @@ async def channel_add_handler(client, update):
 			channel_doc = await get_channel(channel_id)
 			lifecycle_state = str(((channel_doc or {}).get("lifecycle") or {}).get("state") or "").lower()
 			channel_display_name = channel_title or (f"@{channel_username}" if channel_username else None) or getattr(chat, "title", None) or "this channel/group"
-			notification_text = (
-				f"🎉 **Bot Restored**🎉\n\n"
-				f"The bot was added back to **{channel_display_name}**✅\n\n"
-				"🤖 Join requests will be handled automatically ⚡"
-				if lifecycle_state in {"phantom", "ghosted"}
-				else "🎉 **Auto-Accept System Activated!** 🎉\n\n 🤖 Join requests will be handled automatically ⚡\n\n💡 Use Help Menu:\n/help - **To explore all features**"
-			)
 			try:
 				await transition_channel_to_active(channel_id, reason="bot_admin_access_restored")
 			except Exception:
 				logger.warning("[CHANNEL_STATE] channel=%s action=restore_active result=failed", channel_id, exc_info=True)
-			# Send onboarding/restoration notification to owner using the same dispatch flow.
+			# Send onboarding/restoration notification only once using DB-claimed notice state.
 			try:
-				await safe_send_message(
-					client,
-					owner_id,
-					notification_text,
-				)
+				if lifecycle_state in {"phantom", "ghosted"}:
+					await send_operational_restoration_notice(client, channel_id, owner_id, channel_display_name)
+				else:
+					await send_operational_onboarding_notice(client, channel_id, owner_id, channel_display_name)
 			except Exception:
 				# Non-fatal: log at debug/info elsewhere if needed
 				pass
@@ -262,6 +263,16 @@ async def verify_activation_callback(client, callback_query):
 				await increment_total_channels()
 	except Exception as exc:
 		logger.warning("Failed to update channel record / increment count: %s", exc)
+	channel_doc = await get_channel(channel_id)
+	lifecycle_state = str(((channel_doc or {}).get("lifecycle") or {}).get("state") or "").lower()
+	channel_display_name = channel_title or (f"@{channel_username}" if channel_username else None) or f"Channel {channel_id}"
+	try:
+		if lifecycle_state in {"phantom", "ghosted"}:
+			await send_operational_restoration_notice(client, channel_id, user_id, channel_display_name)
+		else:
+			await send_operational_onboarding_notice(client, channel_id, user_id, channel_display_name)
+	except Exception:
+		pass
 	await delete_pending_channel(user_id, channel_id)
 	await callback_query.message.reply("✅ System Activated")
 	await callback_query.answer("Verified")

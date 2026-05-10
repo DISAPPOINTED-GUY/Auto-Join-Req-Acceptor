@@ -3,7 +3,7 @@ from armada.database.users import add_user
 from armada.utils.auth import is_active_user
 from armada.utils.channel_reconcile import reconcile_active_user_channels
 from armada.utils.force_sub import check_force_sub, clear_force_sub_prompt, send_force_sub_prompt
-from armada.utils.command_cooldown import check_command_cooldown, format_cooldown_lifted_message, format_cooldown_message
+from armada.utils.command_cooldown import check_command_cooldown, clear_cooldown_notice, format_cooldown_lifted_message, publish_cooldown_notice
 
 
 _SKIP_RECONCILE_COMMANDS = {"start", "help"}
@@ -54,18 +54,14 @@ async def enforce_access(client, update) -> bool:
 
 			if not allowed:
 				try:
-					message = format_cooldown_message(int(remaining))
-					reply_method = getattr(update, "reply", None) or getattr(update, "reply_text", None)
-					if callable(reply_method):
-						await reply_method(message)
-					else:
-						await client.send_message(int(user_id), message)
+					await publish_cooldown_notice(client, update, int(user_id), remaining_seconds=int(remaining))
 				except Exception:
 					logger.exception("failed to notify user about cooldown")
 				return False
 
 			if lifted:
 				try:
+					await clear_cooldown_notice(int(user_id))
 					await client.send_message(int(user_id), format_cooldown_lifted_message())
 				except Exception:
 					pass

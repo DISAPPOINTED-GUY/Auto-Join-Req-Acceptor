@@ -1,10 +1,14 @@
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 
 from armada.__init__ import channels_collection
 from pymongo import ReturnDocument
 
 
 _index_ready = False
+
+# Operational restore claim timeout: claims older than this are considered stale/orphaned
+# and can be reclaimed by new restoration attempts (crash-consistency hardening)
+_OPERATIONAL_RESTORE_CLAIM_TIMEOUT = timedelta(minutes=5)
 
 
 def _category_from_member_count(member_count: int) -> str:
@@ -41,14 +45,16 @@ async def upsert_channel(
 ) -> None:
 	await _ensure_indexes()
 	now = datetime.now(timezone.utc)
+	existing_doc = await channels_collection.find_one({"channel_id": int(channel_id)}, {"_id": 0, "owner_id": 1})
 	set_fields = {
-		"owner_id": int(owner_id),
 		"member_count": int(member_count),
 		"category": _category_from_member_count(member_count),
 		"link": str(link),
 		"chat_type": str(chat_type) if chat_type else "channel",
 		"updated_at": now,
 	}
+	if existing_doc is None and owner_id is not None:
+		set_fields["owner_id"] = int(owner_id)
 	if channel_title is not None:
 		set_fields["channel_title"] = str(channel_title)
 	if channel_username is not None:
@@ -79,11 +85,10 @@ async def ensure_channel_record(
 	"""Upsert a channel record.  Returns True if the document was newly created."""
 	await _ensure_indexes()
 	now = datetime.now(timezone.utc)
+	existing_doc = await channels_collection.find_one({"channel_id": int(channel_id)}, {"_id": 0, "owner_id": 1})
 	update_set = {
 		"updated_at": now,
 	}
-	if owner_id is not None:
-		update_set["owner_id"] = int(owner_id)
 	if link is not None:
 		update_set["link"] = str(link)
 	if channel_title is not None:
@@ -107,6 +112,12 @@ async def ensure_channel_record(
 		},
 		upsert=True,
 	)
+	if result.upserted_id is not None and owner_id is not None:
+		await channels_collection.update_one(
+			{"channel_id": int(channel_id)},
+			{"$set": {"owner_id": int(owner_id), "updated_at": now}},
+			upsert=False,
+		)
 	return result.upserted_id is not None
 
 
@@ -170,6 +181,92 @@ async def get_channel(channel_id: int):
 		{"channel_id": int(channel_id)},
 		{"_id": 0},
 	)
+
+
+async def claim_operational_restore(channel_id: int) -> bool:
+	"""Atomically claim a lifecycle restoration so only one request performs it.
+
+	Stale claims older than _OPERATIONAL_RESTORE_CLAIM_TIMEOUT are considered
+	abandoned (from process crashes) and can be reclaimed, providing crash-consistency
+	recovery without requiring admin intervention.
+	"""
+	await _ensure_indexes()
+	now = datetime.now(timezone.utc)
+	stale_before = now - _OPERATIONAL_RESTORE_CLAIM_TIMEOUT
+
+	result = await channels_collection.find_one_and_update(
+		{
+			"channel_id": int(channel_id),
+			"lifecycle.state": {"$in": ["phantom", "ghosted"]},
+			"operational_restore_completed_at": {"$exists": False},
+			"$or": [
+				{"operational_restore_claim_at": {"$exists": False}},
+				{"operational_restore_claim_at": None},
+				{"operational_restore_claim_at": {"$lt": stale_before}},
+			],
+		},
+		{
+			"$set": {
+				"operational_restore_claim_at": now,
+				"updated_at": now,
+			},
+		},
+		return_document=ReturnDocument.AFTER,
+		upsert=False,
+	)
+	return result is not None
+
+
+async def mark_operational_restore_complete(channel_id: int) -> None:
+	await _ensure_indexes()
+	now = datetime.now(timezone.utc)
+	await channels_collection.update_one(
+		{"channel_id": int(channel_id)},
+		{
+			"$set": {
+				"operational_restore_completed_at": now,
+				"updated_at": now,
+			},
+		},
+		upsert=False,
+	)
+
+
+async def clear_operational_restore_claim(channel_id: int) -> None:
+	await _ensure_indexes()
+	now = datetime.now(timezone.utc)
+	await channels_collection.update_one(
+		{"channel_id": int(channel_id)},
+		{
+			"$unset": {
+				"operational_restore_claim_at": "",
+			},
+			"$set": {
+				"updated_at": now,
+			},
+		},
+		upsert=False,
+	)
+
+
+async def has_stale_operational_restore_claim(channel_id: int) -> bool:
+	"""Check if channel has a stale/orphaned operational restore claim.
+	
+	Used for monitoring/logging to detect crash recovery scenarios.
+	Returns True if claim exists and is older than the stale timeout.
+	"""
+	await _ensure_indexes()
+	now = datetime.now(timezone.utc)
+	stale_before = now - _OPERATIONAL_RESTORE_CLAIM_TIMEOUT
+	
+	doc = await channels_collection.find_one(
+		{
+			"channel_id": int(channel_id),
+			"operational_restore_claim_at": {"$exists": True, "$lt": stale_before},
+		},
+		{"_id": 0, "operational_restore_claim_at": 1},
+	)
+	return doc is not None
 
 
 async def update_channel_milestone_snapshot(

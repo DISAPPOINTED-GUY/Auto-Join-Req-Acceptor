@@ -1,6 +1,8 @@
 from datetime import datetime, timezone
 
 from armada.__init__ import channel_notification_settings_collection
+from armada.__init__ import channels_collection
+from armada.utils.message_safe import safe_send_message
 
 
 _index_ready = False
@@ -46,3 +48,66 @@ async def set_channel_notification(channel_id: int, enabled: bool) -> None:
 		},
 		upsert=True,
 	)
+
+
+async def _claim_operational_notice(channel_id: int, notice_field: str) -> bool:
+	await _ensure_indexes()
+	now = datetime.now(timezone.utc)
+	result = await channels_collection.find_one_and_update(
+		{
+			"channel_id": int(channel_id),
+			"$or": [
+				{notice_field: {"$exists": False}},
+				{notice_field: None},
+			],
+		},
+		{
+			"$set": {
+				notice_field: now,
+				"updated_at": now,
+			},
+		},
+		upsert=False,
+	)
+	return result is not None
+
+
+def _build_operational_notice_text(channel_name: str, *, restoration: bool) -> str:
+	channel_display_name = str(channel_name or "this channel/group").strip() or "this channel/group"
+	if restoration:
+		return (
+			f"🎉 **Bot Restored**🎉\n\n"
+			f"The bot was added back to **{channel_display_name}**✅\n\n"
+			"🤖 Join requests will be handled automatically ⚡"
+		)
+	return (
+		"🎉 **Auto-Accept System Activated!** 🎉\n\n"
+		" 🤖 Join requests will be handled automatically ⚡\n\n"
+		"💡 Use Help Menu:\n/help - **To explore all features**"
+	)
+
+
+async def send_operational_onboarding_notice(client, channel_id: int, owner_id: int, channel_name: str) -> bool:
+	"""Send the onboarding notice once for a brand-new channel."""
+	claimed = await _claim_operational_notice(int(channel_id), "onboarding_notice_sent_at")
+	if not claimed:
+		return False
+	text = _build_operational_notice_text(channel_name, restoration=False)
+	try:
+		await safe_send_message(client, int(owner_id), text)
+		return True
+	except Exception:
+		return False
+
+
+async def send_operational_restoration_notice(client, channel_id: int, owner_id: int, channel_name: str) -> bool:
+	"""Send the restoration notice once after operational recovery."""
+	claimed = await _claim_operational_notice(int(channel_id), "restoration_notice_sent_at")
+	if not claimed:
+		return False
+	text = _build_operational_notice_text(channel_name, restoration=True)
+	try:
+		await safe_send_message(client, int(owner_id), text)
+		return True
+	except Exception:
+		return False

@@ -113,11 +113,13 @@ def _channel_display_name(channel_doc: dict | None, channel_entry: dict | None, 
 
 
 async def _set_active_users_channel_state(channel_id: int, state: str) -> None:
+    # Only update lifecycle fields here. Do NOT overwrite moderation `status`.
+    # Moderation mode (accepting/paused) is stored independently in channels_collection
+    # and is restored explicitly during ACTIVE transitions.
     result = await active_users_collection.update_many(
         {"channels.channel_id": int(channel_id)},
         {
             "$set": {
-                "channels.$[channel].status": str(state),
                 "channels.$[channel].lifecycle_state": str(state),
                 "channels.$[channel].lifecycle_updated_at": _utc_now(),
             }
@@ -206,9 +208,20 @@ async def transition_channel_to_phantom(
         "lifecycle.next_reconcile_at": next_reconcile_at,
         "lifecycle.last_failure_reason": str(reason),
     }
-    resolved_owner_id = int(owner_entries[0][0]) if owner_entries else (int(owner_id) if owner_id is not None else (channel_doc or {}).get("owner_id"))
-    if resolved_owner_id is not None:
-        update_fields["owner_id"] = int(resolved_owner_id)
+    # Persist moderation mode separately so it can be restored later. Prefer
+    # an existing stored value (do not overwrite) otherwise derive from the
+    # first owner entry's channel status if available.
+    existing_moderation = (channel_doc or {}).get("moderation_mode")
+    if not existing_moderation:
+        derived_mode = None
+        if owner_entries:
+            try:
+                derived_mode = str((owner_entries[0][1] or {}).get("status") or "").lower()
+            except Exception:
+                derived_mode = None
+        if not derived_mode:
+            derived_mode = "active"
+        update_fields["moderation_mode"] = derived_mode
 
     chat_type = str((channel_doc or {}).get("chat_type") or getattr(chat, "type", "") or "").strip()
     if chat_type:
@@ -312,11 +325,40 @@ async def transition_channel_to_active(channel_id: int, *, reason: str = "admin_
     )
 
     await _set_active_users_channel_state(channel_id, ACTIVE_STATE)
+    # Restore moderation mode into active_users `channels.$.status` if we
+    # previously persisted it. This keeps moderation intent independent of
+    # lifecycle transitions.
+    try:
+        moderation_mode = str((channel_doc or {}).get("moderation_mode") or "").lower()
+        if moderation_mode:
+            result = await active_users_collection.update_many(
+                {"channels.channel_id": int(channel_id)},
+                {"$set": {"channels.$[channel].status": moderation_mode}},
+                array_filters=[{"channel.channel_id": int(channel_id)}],
+            )
+            logger.info(
+                "[LIFECYCLE_DEBUG] stage=restore_moderation channel=%s moderation_mode=%s matched=%s modified=%s",
+                channel_id,
+                moderation_mode,
+                getattr(result, "matched_count", 0),
+                getattr(result, "modified_count", 0),
+            )
+    except Exception:
+        logger.warning("[LIFECYCLE] channel=%s action=restore_moderation result=failed", channel_id, exc_info=True)
     # Semantic lifecycle log: concise transition message for operators
     try:
         logger.info("[LIFECYCLE] %s transitioned %s → %s", channel_name, previous_state.upper(), ACTIVE_STATE.upper())
     except Exception:
         logger.info("[CHANNEL_STATE] channel=%s action=transition next_state=%s reason=%s", channel_id, ACTIVE_STATE, reason)
+
+
+async def restore_operational_truth(channel_id: int, *, reason: str = "operational_restore") -> None:
+    """Restore only lifecycle connectivity truth and active-user mapping.
+
+    This intentionally does not touch pending queues, paused storage, request
+    history, or dedupe/runtime tracking.
+    """
+    await transition_channel_to_active(channel_id, reason=reason)
 
 
 async def transition_channel_to_ghosted(channel_id: int, *, reason: str) -> None:
@@ -329,6 +371,20 @@ async def transition_channel_to_ghosted(channel_id: int, *, reason: str) -> None
     previous_state = str(lifecycle_doc.get("state") or PHANTOM_STATE).lower()
     channel_name = _channel_display_name(channel_doc, None)
     now = _utc_now()
+    # Persist moderation_mode separately when escalating to ghosted if missing
+    existing_moderation = (channel_doc or {}).get("moderation_mode")
+    update_fields_extra = {}
+    if not existing_moderation:
+        # derive from channel entry if possible
+        derived_mode = "active"
+        try:
+            owner_entries = await _owner_entries_for_channel(channel_id)
+            if owner_entries:
+                derived_mode = str((owner_entries[0][1] or {}).get("status") or "active").lower()
+        except Exception:
+            pass
+        update_fields_extra["moderation_mode"] = derived_mode
+
     await channels_collection.update_one(
         {"channel_id": channel_id},
         {
@@ -340,6 +396,7 @@ async def transition_channel_to_ghosted(channel_id: int, *, reason: str) -> None
                 "lifecycle.last_failure_reason": str(reason),
                 "lifecycle.next_reconcile_at": now + timedelta(seconds=_RECONCILE_BACKOFF_SECONDS[-1]),
                 "lifecycle.cleanup_eligible_at": now + _HARD_CLEANUP_GHOST_MIN_AGE,
+                **update_fields_extra,
             },
         },
         upsert=False,
@@ -474,8 +531,16 @@ async def _update_reconcile_failure(channel_id: int, reconcile_failures: int, re
 
 async def reconcile_channel(client, channel_doc: dict) -> str:
     channel_id = int(channel_doc.get("channel_id"))
+    # Refresh the document so we act on current truth instead of a stale queued
+    # snapshot from the worker batch.
+    fresh_doc = await channels_collection.find_one({"channel_id": channel_id}, {"_id": 0})
+    if fresh_doc is not None:
+        channel_doc = fresh_doc
     lifecycle = channel_doc.get("lifecycle") or {}
     state = str(lifecycle.get("state") or ACTIVE_STATE).lower()
+    if state == ACTIVE_STATE or lifecycle.get("operational_restore_completed_at"):
+        logger.info("[RECONCILE] channel=%s state=%s action=skip reason=current_truth_active", channel_id, state)
+        return ACTIVE_STATE
 
     bot_user_id = await _get_bot_user_id(client)
     is_admin, channel_exists, reason = await _check_channel_operational_truth(client, channel_id, bot_user_id)
