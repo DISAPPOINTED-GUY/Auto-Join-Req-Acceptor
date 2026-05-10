@@ -42,6 +42,11 @@ def _next_reconcile_delay_seconds(reconcile_failures: int) -> int:
     return int(_RECONCILE_BACKOFF_SECONDS[idx])
 
 
+def _status_text(value) -> str:
+    base = getattr(value, "value", value)
+    return str(base or "").lower()
+
+
 async def _get_bot_user_id(client) -> int | None:
     global _BOT_USER_ID
     if _BOT_USER_ID is not None:
@@ -108,7 +113,7 @@ def _channel_display_name(channel_doc: dict | None, channel_entry: dict | None, 
 
 
 async def _set_active_users_channel_state(channel_id: int, state: str) -> None:
-    await active_users_collection.update_many(
+    result = await active_users_collection.update_many(
         {"channels.channel_id": int(channel_id)},
         {
             "$set": {
@@ -118,6 +123,13 @@ async def _set_active_users_channel_state(channel_id: int, state: str) -> None:
             }
         },
         array_filters=[{"channel.channel_id": int(channel_id)}],
+    )
+    logger.info(
+        "[LIFECYCLE_DEBUG] stage=active_users_state_update channel=%s state=%s matched=%s modified=%s",
+        channel_id,
+        state,
+        getattr(result, "matched_count", 0),
+        getattr(result, "modified_count", 0),
     )
 
 
@@ -214,7 +226,7 @@ async def transition_channel_to_phantom(
     if channel_link:
         update_fields["link"] = channel_link
 
-    await channels_collection.update_one(
+    update_result = await channels_collection.update_one(
         {"channel_id": channel_id},
         {
             "$set": update_fields,
@@ -227,12 +239,25 @@ async def transition_channel_to_phantom(
         },
         upsert=True,
     )
+    logger.info(
+        "[LIFECYCLE_DEBUG] stage=channels_state_update channel=%s state=%s matched=%s modified=%s upserted=%s",
+        channel_id,
+        PHANTOM_STATE,
+        getattr(update_result, "matched_count", 0),
+        getattr(update_result, "modified_count", 0),
+        bool(getattr(update_result, "upserted_id", None)),
+    )
 
     await _set_active_users_channel_state(channel_id, PHANTOM_STATE)
 
     if notify_owner and previous_state != PHANTOM_STATE and owner_entries:
         try:
             await _notify_owner_phantom(client, int(owner_entries[0][0]), channel_name)
+            logger.info(
+                "[LIFECYCLE_DEBUG] stage=notify_owner channel=%s owner=%s result=sent",
+                channel_id,
+                int(owner_entries[0][0]),
+            )
         except Exception:
             logger.warning("[PHANTOM] channel=%s action=notify_owner result=failed", channel_id, exc_info=True)
 
@@ -345,7 +370,7 @@ async def _check_channel_operational_truth(client, channel_id: int, bot_user_id:
 
     try:
         member = await client.get_chat_member(int(channel_id), int(bot_user_id))
-        status = str(getattr(member, "status", "") or "").lower()
+        status = _status_text(getattr(member, "status", ""))
         if status in {"administrator", "creator", "owner"}:
             return True, True, "admin_access_restored"
         if status in {"left", "kicked"}:

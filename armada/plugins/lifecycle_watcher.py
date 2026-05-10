@@ -8,6 +8,12 @@ _BOT_USER_ID: int | None = None
 _BOT_USER_ID_LOCK = asyncio.Lock()
 
 
+def _status_text(member) -> str:
+    raw = getattr(member, "status", None)
+    value = getattr(raw, "value", raw)
+    return str(value or "").lower()
+
+
 async def _get_bot_user_id(client) -> int | None:
     global _BOT_USER_ID
     async with _BOT_USER_ID_LOCK:
@@ -28,6 +34,11 @@ async def lifecycle_watcher(client, update):
     if not chat:
         return
 
+    logger.info(
+        "[LIFECYCLE_DEBUG] stage=update_received chat=%s",
+        getattr(chat, "id", None),
+    )
+
     await ensure_reconcile_worker(client)
 
     new_member = getattr(update, "new_chat_member", None)
@@ -41,8 +52,14 @@ async def lifecycle_watcher(client, update):
 
     channel_id = int(getattr(chat, "id", 0) or 0)
     old_member = getattr(update, "old_chat_member", None)
-    old_status = str(getattr(old_member, "status", "") or "").lower()
-    new_status = str(getattr(new_member, "status", "") or "").lower()
+    old_status = _status_text(old_member)
+    new_status = _status_text(new_member)
+    logger.info(
+        "[LIFECYCLE_DEBUG] stage=parsed_status channel=%s old_status=%s new_status=%s",
+        channel_id,
+        old_status,
+        new_status,
+    )
 
     admin_statuses = {"administrator", "creator", "owner"}
     if new_status in admin_statuses:
@@ -65,6 +82,12 @@ async def lifecycle_watcher(client, update):
     owner_id = (channel_doc or {}).get("owner_id")
 
     try:
+        logger.info(
+            "[LIFECYCLE_DEBUG] stage=transition_invoke channel=%s owner=%s reason=%s",
+            channel_id,
+            owner_id,
+            f"status_changed_{old_status}_to_{new_status}",
+        )
         await transition_channel_to_phantom(
             client,
             channel_id,
