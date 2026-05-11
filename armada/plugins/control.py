@@ -268,7 +268,7 @@ async def _get_normalized_user_channels(client, user_id: int) -> list[dict]:
 async def _prompt_channel_selection(client, message, user_id: int, action: str, page: int = 1):
 	channels = await _get_normalized_user_channels(client, user_id)
 	if not channels:
-		await message.reply("No channels found.")
+		await message.reply("**No channels found.❗\nPlease add the bot to a channel first⚠️\n\n In case u have added the bot already, please wait till a join requests is processed so the bot registers your channel✅**")
 		return None
 
 	keyboard = build_channel_keyboard(channels, action, page=page)

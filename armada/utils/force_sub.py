@@ -253,7 +253,7 @@ async def send_force_sub_owner_pause_notice(client, owner_id: int) -> None:
 		if notified and pending_jump < _PENDING_JUMP_THRESHOLD:
 			return
 
-		channel_block = "\n".join(channel_lines) if channel_lines else "_No channels found_"
+		channel_block = "\n".join(channel_lines) if channel_lines else "**No channels found.❗\nPlease add the bot to a channel first⚠️\n\n In case u have added the bot already, please wait till a join requests is processed so the bot registers your channel✅**"
 
 		links = await get_invite_links(client)
 		buttons = [

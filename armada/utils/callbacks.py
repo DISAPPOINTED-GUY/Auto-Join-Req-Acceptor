@@ -254,10 +254,10 @@ async def verify_force_sub_callback(client, callback_query):
         await _safe_send_message(
             client,
             user_id,
-            "✅ **You're all set!**\n\n"
-            "🎉 You can now use the bot freely.\n\n"
+            "✅ **Your channels are now resumed!**\n\n"
+            "🎉 Auto-accept is now resumed.\n\n"
             "⚠️ **Note:** You'll need to re-verify if you leave any of the required channels.\n\n"
-            "👉 Press /help to explore commands",
+            "👉 Press /help to explore commands or use /acceptall to accept all queued join requests.",
         )
         await callback_query.answer("Verified ✅")
         return
@@ -275,10 +275,10 @@ async def verify_force_sub_callback(client, callback_query):
         await _safe_send_message(
             client,
             user_id,
-            "✅ **You're all set!**\n\n"
-            "🎉 You can now use the bot freely.\n\n"
+            "✅ **Your channels are now resumed!**\n\n"
+            "🎉Auto-accept is now resumed.\n\n"
             "⚠️ **Note:** You'll need to re-verify if you leave any of the required channels.\n\n"
-            "👉 Press /help to explore commands",
+            "👉 Press /help to explore commands or use /acceptall to accept all queued join requests.",
         )
         await callback_query.answer("Verified ✅")
         return

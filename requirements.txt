@@ -1,7 +1,4 @@
 pyrogram
-requests
 TgCrypto
 PyMongo
 motor
-aiohttp
-pytz
