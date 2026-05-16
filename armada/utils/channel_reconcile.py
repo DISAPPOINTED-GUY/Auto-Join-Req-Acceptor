@@ -21,6 +21,7 @@ _GHOST_PHANTOM_MIN_AGE = timedelta(days=7)
 _GHOST_FAILURE_MIN = 4
 _HARD_CLEANUP_GHOST_MIN_AGE = timedelta(days=14)
 _HARD_CLEANUP_FAILURE_MIN = 6
+_PHANTOM_IMMEDIATE_CONFIRM_FAILURES = 5
 
 _BOT_USER_ID: int | None = None
 _BOT_USER_ID_LOCK = asyncio.Lock()
@@ -42,6 +43,49 @@ def _next_reconcile_delay_seconds(reconcile_failures: int) -> int:
     failures = max(0, int(reconcile_failures))
     idx = min(failures, len(_RECONCILE_BACKOFF_SECONDS) - 1)
     return int(_RECONCILE_BACKOFF_SECONDS[idx])
+
+
+def _phantom_immediate_failures(lifecycle_doc: dict | None) -> int:
+    return max(0, int((lifecycle_doc or {}).get("phantom_immediate_failures", 0) or 0))
+
+
+def _is_phantom_confirmed(lifecycle_doc: dict | None) -> bool:
+    lifecycle_doc = lifecycle_doc or {}
+    if lifecycle_doc.get("phantom_confirmed_at"):
+        return True
+    return _phantom_immediate_failures(lifecycle_doc) >= _PHANTOM_IMMEDIATE_CONFIRM_FAILURES
+
+
+async def _record_immediate_phantom_failure(channel_id: int) -> tuple[int, bool]:
+    now = _utc_now()
+    await channels_collection.update_one(
+        {"channel_id": int(channel_id), "lifecycle.state": PHANTOM_STATE},
+        {
+            "$inc": {"lifecycle.phantom_immediate_failures": 1},
+            "$set": {"updated_at": now},
+        },
+        upsert=False,
+    )
+    doc = await channels_collection.find_one(
+        {"channel_id": int(channel_id)},
+        {"_id": 0, "lifecycle.phantom_immediate_failures": 1, "lifecycle.phantom_confirmed_at": 1},
+    )
+    lifecycle = (doc or {}).get("lifecycle") or {}
+    failures = _phantom_immediate_failures(lifecycle)
+    confirmed = _is_phantom_confirmed(lifecycle)
+    if not confirmed and failures >= _PHANTOM_IMMEDIATE_CONFIRM_FAILURES:
+        await channels_collection.update_one(
+            {"channel_id": int(channel_id)},
+            {
+                "$set": {
+                    "updated_at": now,
+                    "lifecycle.phantom_confirmed_at": now,
+                }
+            },
+            upsert=False,
+        )
+        confirmed = True
+    return failures, confirmed
 
 
 def _status_text(value) -> str:
@@ -190,6 +234,11 @@ async def transition_channel_to_phantom(
     previous_state = str(lifecycle_doc.get("state") or ACTIVE_STATE).lower()
     phantom_since = lifecycle_doc.get("phantom_since") or now
     last_successful_access = lifecycle_doc.get("last_successful_access") or now
+    immediate_failures = _phantom_immediate_failures(lifecycle_doc)
+    phantom_confirmed = _is_phantom_confirmed(lifecycle_doc)
+    if previous_state != PHANTOM_STATE:
+        immediate_failures = 0
+        phantom_confirmed = False
 
     channel_entry = owner_entries[0][1] if owner_entries else {}
     channel_name = _channel_display_name(
@@ -209,7 +258,11 @@ async def transition_channel_to_phantom(
         "lifecycle.last_successful_access": last_successful_access,
         "lifecycle.next_reconcile_at": next_reconcile_at,
         "lifecycle.last_failure_reason": str(reason),
+        "lifecycle.phantom_immediate_failures": int(immediate_failures),
     }
+    unset_fields = {}
+    if not phantom_confirmed:
+        unset_fields["lifecycle.phantom_confirmed_at"] = ""
     # Persist moderation mode separately so it can be restored later. Prefer
     # an existing stored value (do not overwrite) otherwise derive from the
     # first owner entry's channel status if available.
@@ -243,15 +296,28 @@ async def transition_channel_to_phantom(
 
     update_result = await channels_collection.update_one(
         {"channel_id": channel_id},
-        {
-            "$set": update_fields,
-            "$setOnInsert": {
-                "channel_id": channel_id,
-                "accepted_count": int((channel_doc or {}).get("accepted_count", 0)),
-                "milestones_hit": list((channel_doc or {}).get("milestones_hit") or []),
-                "last_logged_milestone": int((channel_doc or {}).get("last_logged_milestone", 0)),
-            },
-        },
+        (
+            {
+                "$set": update_fields,
+                "$setOnInsert": {
+                    "channel_id": channel_id,
+                    "accepted_count": int((channel_doc or {}).get("accepted_count", 0)),
+                    "milestones_hit": list((channel_doc or {}).get("milestones_hit") or []),
+                    "last_logged_milestone": int((channel_doc or {}).get("last_logged_milestone", 0)),
+                },
+                "$unset": unset_fields,
+            }
+            if unset_fields
+            else {
+                "$set": update_fields,
+                "$setOnInsert": {
+                    "channel_id": channel_id,
+                    "accepted_count": int((channel_doc or {}).get("accepted_count", 0)),
+                    "milestones_hit": list((channel_doc or {}).get("milestones_hit") or []),
+                    "last_logged_milestone": int((channel_doc or {}).get("last_logged_milestone", 0)),
+                },
+            }
+        ),
         upsert=True,
     )
     logger.info(
@@ -266,17 +332,36 @@ async def transition_channel_to_phantom(
     await _set_active_users_channel_state(channel_id, PHANTOM_STATE)
 
     reconciled_state = PHANTOM_STATE
-    if previous_state != PHANTOM_STATE:
+    should_run_immediate = previous_state != PHANTOM_STATE and not phantom_confirmed
+    if should_run_immediate:
         try:
             post_transition_doc = await channels_collection.find_one({"channel_id": channel_id}, {"_id": 0})
             if post_transition_doc:
                 reconciled_state = await reconcile_channel(client, post_transition_doc)
+                if reconciled_state != ACTIVE_STATE:
+                    aggressive_failures, aggressive_confirmed = await _record_immediate_phantom_failure(channel_id)
+                    logger.info(
+                        "[RECONCILE] channel=%s action=immediate_phantom_retry failures=%s confirmed=%s",
+                        channel_id,
+                        aggressive_failures,
+                        aggressive_confirmed,
+                    )
                 logger.info(
                     "[LIFECYCLE_DEBUG] stage=post_phantom_reconcile channel=%s result=%s",
                     channel_id,
                     reconciled_state,
                 )
         except Exception:
+            try:
+                aggressive_failures, aggressive_confirmed = await _record_immediate_phantom_failure(channel_id)
+                logger.info(
+                    "[RECONCILE] channel=%s action=immediate_phantom_retry failures=%s confirmed=%s",
+                    channel_id,
+                    aggressive_failures,
+                    aggressive_confirmed,
+                )
+            except Exception:
+                logger.warning("[RECONCILE] channel=%s action=immediate_failure_record result=failed", channel_id, exc_info=True)
             logger.warning(
                 "[RECONCILE] channel=%s action=post_phantom_immediate result=failed",
                 channel_id,
@@ -334,11 +419,13 @@ async def transition_channel_to_active(channel_id: int, *, reason: str = "admin_
                 "lifecycle.last_successful_access": now,
                 "lifecycle.next_reconcile_at": None,
                 "lifecycle.last_failure_reason": "",
+                "lifecycle.phantom_immediate_failures": 0,
             },
             "$unset": {
                 "lifecycle.phantom_since": "",
                 "lifecycle.ghosted_at": "",
                 "lifecycle.cleanup_eligible_at": "",
+                "lifecycle.phantom_confirmed_at": "",
             },
         },
         upsert=False,
@@ -721,6 +808,11 @@ async def _startup_reconcile_phantom_channels(client, *, limit: int = 100) -> di
 
     stats = {"processed": 0, "healed": 0, "ghosted": 0, "cleaned": 0}
     for doc in docs:
+        channel_id = int(doc.get("channel_id"))
+        lifecycle = doc.get("lifecycle") or {}
+        if _is_phantom_confirmed(lifecycle):
+            logger.info("[RECONCILE] channel=%s action=startup_skip reason=phantom_confirmed", channel_id)
+            continue
         try:
             result_state = await reconcile_channel(client, doc)
             stats["processed"] += 1
@@ -730,8 +822,26 @@ async def _startup_reconcile_phantom_channels(client, *, limit: int = 100) -> di
                 stats["ghosted"] += 1
             elif result_state == "cleaned":
                 stats["cleaned"] += 1
+            else:
+                aggressive_failures, aggressive_confirmed = await _record_immediate_phantom_failure(channel_id)
+                logger.info(
+                    "[RECONCILE] channel=%s action=startup_immediate_retry failures=%s confirmed=%s",
+                    channel_id,
+                    aggressive_failures,
+                    aggressive_confirmed,
+                )
         except Exception:
-            logger.warning("[RECONCILE] channel=%s action=startup_process result=failed", doc.get("channel_id"), exc_info=True)
+            try:
+                aggressive_failures, aggressive_confirmed = await _record_immediate_phantom_failure(channel_id)
+                logger.info(
+                    "[RECONCILE] channel=%s action=startup_immediate_retry failures=%s confirmed=%s",
+                    channel_id,
+                    aggressive_failures,
+                    aggressive_confirmed,
+                )
+            except Exception:
+                logger.warning("[RECONCILE] channel=%s action=startup_failure_record result=failed", channel_id, exc_info=True)
+            logger.warning("[RECONCILE] channel=%s action=startup_process result=failed", channel_id, exc_info=True)
 
     return stats
 
