@@ -26,6 +26,8 @@ _BOT_USER_ID: int | None = None
 _BOT_USER_ID_LOCK = asyncio.Lock()
 _RECONCILE_TASK: asyncio.Task | None = None
 _RECONCILE_TASK_LOCK = asyncio.Lock()
+_STARTUP_RECONCILE_DONE = False
+_STARTUP_RECONCILE_LOCK = asyncio.Lock()
 
 
 async def _ensure_lifecycle_indexes() -> None:
@@ -263,7 +265,25 @@ async def transition_channel_to_phantom(
 
     await _set_active_users_channel_state(channel_id, PHANTOM_STATE)
 
-    if notify_owner and previous_state != PHANTOM_STATE and owner_entries:
+    reconciled_state = PHANTOM_STATE
+    if previous_state != PHANTOM_STATE:
+        try:
+            post_transition_doc = await channels_collection.find_one({"channel_id": channel_id}, {"_id": 0})
+            if post_transition_doc:
+                reconciled_state = await reconcile_channel(client, post_transition_doc)
+                logger.info(
+                    "[LIFECYCLE_DEBUG] stage=post_phantom_reconcile channel=%s result=%s",
+                    channel_id,
+                    reconciled_state,
+                )
+        except Exception:
+            logger.warning(
+                "[RECONCILE] channel=%s action=post_phantom_immediate result=failed",
+                channel_id,
+                exc_info=True,
+            )
+
+    if notify_owner and previous_state != PHANTOM_STATE and owner_entries and reconciled_state == PHANTOM_STATE:
         try:
             await _notify_owner_phantom(client, int(owner_entries[0][0]), channel_name)
             logger.info(
@@ -446,28 +466,68 @@ async def _check_channel_operational_truth(client, channel_id: int, bot_user_id:
     if not bot_user_id:
         return False, True, "bot_identity_unavailable"
 
+    member_reason = ""
+    member_unreachable = False
     try:
         member = await client.get_chat_member(int(channel_id), int(bot_user_id))
         status = _status_text(getattr(member, "status", ""))
         if status in {"administrator", "creator", "owner"}:
             return True, True, "admin_access_restored"
         if status in {"left", "kicked"}:
-            return False, True, f"member_status_{status}"
-        return False, True, f"member_status_{status or 'unknown'}"
+            member_reason = f"member_status_{status}"
+        else:
+            member_reason = f"member_status_{status or 'unknown'}"
     except UserNotParticipant:
-        return False, True, "bot_not_participant"
+        member_reason = "bot_not_participant"
     except ChatAdminRequired:
-        return False, True, "chat_admin_required"
+        member_reason = "chat_admin_required"
     except (ChannelPrivate, ChannelInvalid, PeerIdInvalid):
-        return False, False, "channel_unreachable"
+        member_unreachable = True
+        member_reason = "channel_unreachable"
     except Exception:
-        try:
-            await client.get_chat(int(channel_id))
-            return False, True, "not_admin_or_access_limited"
-        except (ChannelPrivate, ChannelInvalid, PeerIdInvalid):
-            return False, False, "channel_unreachable"
-        except Exception:
-            return False, True, "operational_check_failed"
+        member_reason = "member_probe_failed"
+
+    probe_failures: list[str] = [member_reason] if member_reason else []
+    total_unreachable_failures = 1 if member_unreachable else 0
+    total_probes = 1
+
+    try:
+        await client.export_chat_invite_link(int(channel_id))
+        return True, True, "invite_export_probe_success"
+    except ChatAdminRequired:
+        probe_failures.append("invite_export_admin_required")
+    except (ChannelPrivate, ChannelInvalid, PeerIdInvalid):
+        total_unreachable_failures += 1
+        probe_failures.append("invite_export_unreachable")
+    except Exception:
+        probe_failures.append("invite_export_probe_failed")
+    total_probes += 1
+
+    try:
+        history_cursor = client.get_chat_history(int(channel_id), limit=1)
+        async for _ in history_cursor:
+            break
+        return True, True, "history_probe_success"
+    except (ChannelPrivate, ChannelInvalid, PeerIdInvalid):
+        total_unreachable_failures += 1
+        probe_failures.append("history_probe_unreachable")
+    except Exception:
+        probe_failures.append("history_probe_failed")
+    total_probes += 1
+
+    try:
+        await client.get_chat(int(channel_id))
+        return True, True, "chat_probe_success"
+    except (ChannelPrivate, ChannelInvalid, PeerIdInvalid):
+        total_unreachable_failures += 1
+        probe_failures.append("chat_probe_unreachable")
+    except Exception:
+        probe_failures.append("chat_probe_failed")
+    total_probes += 1
+
+    channel_exists = total_unreachable_failures < total_probes
+    reason = probe_failures[-1] if probe_failures else "operational_check_failed"
+    return False, channel_exists, reason
 
 
 def _to_datetime(value) -> datetime | None:
@@ -648,6 +708,54 @@ async def reconcile_due_lifecycle_channels(client, *, limit: int = _RECONCILE_BA
     return stats
 
 
+async def _startup_reconcile_phantom_channels(client, *, limit: int = 100) -> dict:
+    await _ensure_lifecycle_indexes()
+
+    docs = await channels_collection.find(
+        {"lifecycle.state": PHANTOM_STATE},
+        {"_id": 0},
+    ).sort("lifecycle.phantom_since", 1).limit(max(1, int(limit))).to_list(length=max(1, int(limit)))
+
+    if not docs:
+        return {"processed": 0, "healed": 0, "ghosted": 0, "cleaned": 0}
+
+    stats = {"processed": 0, "healed": 0, "ghosted": 0, "cleaned": 0}
+    for doc in docs:
+        try:
+            result_state = await reconcile_channel(client, doc)
+            stats["processed"] += 1
+            if result_state == ACTIVE_STATE:
+                stats["healed"] += 1
+            elif result_state == GHOSTED_STATE:
+                stats["ghosted"] += 1
+            elif result_state == "cleaned":
+                stats["cleaned"] += 1
+        except Exception:
+            logger.warning("[RECONCILE] channel=%s action=startup_process result=failed", doc.get("channel_id"), exc_info=True)
+
+    return stats
+
+
+async def run_startup_reconcile_once(client) -> dict | None:
+    global _STARTUP_RECONCILE_DONE
+    if _STARTUP_RECONCILE_DONE:
+        return None
+
+    async with _STARTUP_RECONCILE_LOCK:
+        if _STARTUP_RECONCILE_DONE:
+            return None
+        stats = await _startup_reconcile_phantom_channels(client)
+        _STARTUP_RECONCILE_DONE = True
+        logger.info(
+            "[RECONCILE] action=startup_phantom_reconcile processed=%s healed=%s ghosted=%s cleaned=%s",
+            stats["processed"],
+            stats["healed"],
+            stats["ghosted"],
+            stats["cleaned"],
+        )
+        return stats
+
+
 async def _reconcile_worker_loop(client) -> None:
     logger.info("[RECONCILE] worker=start")
     while True:
@@ -663,10 +771,19 @@ async def _reconcile_worker_loop(client) -> None:
 
 async def ensure_reconcile_worker(client) -> None:
     global _RECONCILE_TASK
+    worker_started = False
     async with _RECONCILE_TASK_LOCK:
         if _RECONCILE_TASK and not _RECONCILE_TASK.done():
-            return
-        _RECONCILE_TASK = asyncio.create_task(_reconcile_worker_loop(client))
+            worker_started = False
+        else:
+            _RECONCILE_TASK = asyncio.create_task(_reconcile_worker_loop(client))
+            worker_started = True
+    if worker_started:
+        logger.info("[RECONCILE] worker=started")
+    try:
+        await run_startup_reconcile_once(client)
+    except Exception:
+        logger.warning("[RECONCILE] action=startup_phantom_reconcile result=failed", exc_info=True)
 
 
 async def reconcile_active_user_channels(client, user_id: int) -> list[int]:
