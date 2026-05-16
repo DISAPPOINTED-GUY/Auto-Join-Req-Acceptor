@@ -8,6 +8,7 @@ from armada.database.broadcast_state import (
 	set_broadcast_paused,
 	set_broadcast_stop,
 )
+from armada.utils.channel_reconcile import ensure_reconcile_worker, run_startup_reconcile_once
 
 
 _STARTUP_RECOVERY_DONE = False
@@ -32,7 +33,7 @@ async def _recover_stale_broadcast_runtime_state() -> None:
 		logger.warning("Stale broadcast runtime recovery failed at startup.", exc_info=True)
 
 
-async def _run_startup_recovery_once() -> None:
+async def _run_startup_recovery_once(client) -> None:
 	global _STARTUP_RECOVERY_DONE
 	if _STARTUP_RECOVERY_DONE:
 		return
@@ -41,14 +42,16 @@ async def _run_startup_recovery_once() -> None:
 		if _STARTUP_RECOVERY_DONE:
 			return
 		await _recover_stale_broadcast_runtime_state()
+		await ensure_reconcile_worker(client)
+		await run_startup_reconcile_once(client)
 		_STARTUP_RECOVERY_DONE = True
 
 
 @bot.on_message(filters.all, group=-1000)
 async def startup_recovery_message(client, message):
-	await _run_startup_recovery_once()
+	await _run_startup_recovery_once(client)
 
 
 @bot.on_callback_query(group=-1000)
 async def startup_recovery_callback(client, callback_query):
-	await _run_startup_recovery_once()
+	await _run_startup_recovery_once(client)
