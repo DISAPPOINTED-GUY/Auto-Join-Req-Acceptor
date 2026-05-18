@@ -309,7 +309,7 @@ async def join_request_handler(client, request):
 						.replace("[", "\\[")
 					)
 					_pause_start_text = (
-						f"**Hello🎈 {_pause_first_name}!,\n\nI am Auto Join Request Acceptor Bot**\n"
+						f"**Hey!\n\nI am Auto Join Request Acceptor Bot**\n"
 						"I will accept Join Requests for your group/channel automatically ✅"
 					)
 					await _send_primary_message(lambda: send_start_ui(client, user_id, _pause_start_text))
@@ -324,7 +324,7 @@ async def join_request_handler(client, request):
 					.replace("`", "\\`")
 					.replace("[", "\\[")
 				)
-				wait_text = f"⏳ Your request to **{_pause_channel_text}** is being processed.\nPlease wait for admin approval. ✅"
+				wait_text = f"Hello🎈 {_pause_first_name}!\n⏳ Your request to **{_pause_channel_text}** is being processed.\nPlease wait for admin approval. ✅"
 				# Use deep-link to open bot /start with ping payload. Fall back to callback_data if username unknown.
 				bot_username = await _get_bot_username(client)
 				if bot_username:
@@ -386,7 +386,7 @@ async def join_request_handler(client, request):
 						.replace("[", "\\[")
 					)
 					_pause_start_text = (
-						f"**Hello 🎈 {_pause_first_name},\n\nI am Auto Join Request Acceptor Bot**\n"
+						f"**Hey,I am Auto Join Request Acceptor Bot**\n"
 						"I will accept Join Requests for your group/channel automatically ✅"
 					)
 					await _send_primary_message(lambda: send_start_ui(client, user_id, _pause_start_text))
@@ -402,7 +402,7 @@ async def join_request_handler(client, request):
 					.replace("`", "\\`")
 					.replace("[", "\\[")
 				)
-				wait_text = f"⏳ Your request to **{_pause_channel_text}** is being processed.\nPlease wait for admin approval. ✅"
+				wait_text = f"Hello🎈 {_pause_first_name}!\n⏳ Your request to **{_pause_channel_text}** is being processed.\nPlease wait for admin approval. ✅"
 				# Use deep-link to open bot /start with ping payload. Fall back to callback_data if username unknown.
 				bot_username = await _get_bot_username(client)
 				if bot_username:
