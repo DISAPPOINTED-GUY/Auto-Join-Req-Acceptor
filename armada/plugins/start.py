@@ -7,6 +7,7 @@ from armada.utils.message_safe import safe_send_message
 from armada.resources.texts.others import START_TEXT
 from armada.utils.image_loader import send_image
 from armada.utils.formatters import safe_caption
+from armada.database.channels import get_channel
 
 
 
@@ -121,6 +122,73 @@ async def start_command(client, message):
         # Important: return immediately to avoid sending default UI
         return
 
+    # Handle channel view deeplink (from approval message "View Channel" button)
+    if len(cmd) > 1 and isinstance(cmd[1], str) and cmd[1].startswith("channel_"):
+        try:
+            try:
+                channel_part = cmd[1].split("_", 1)[1]
+                channel_id = int(channel_part)
+            except Exception:
+                return
+
+            user = getattr(message, "from_user", None)
+            if not user:
+                return
+            user_id = int(user.id)
+
+            # Cleanup / conversion
+            try:
+                await add_user(user_id)
+            except Exception:
+                logger.warning("/start channel: add_user failed for %s", user_id, exc_info=True)
+
+            try:
+                await clear_force_sub_prompt(user_id)
+            except Exception:
+                logger.warning("/start channel: clear_force_sub_prompt failed for %s", user_id, exc_info=True)
+
+            # Cleanup UI: delete /start message
+            try:
+                await message.delete()
+            except Exception:
+                pass
+
+            # Fetch channel info
+            channel_doc = None
+            try:
+                channel_doc = await get_channel(int(channel_id))
+            except Exception:
+                logger.warning("/start channel: get_channel failed for %s", channel_id, exc_info=True)
+
+            channel_name = "Channel"
+            if channel_doc:
+                channel_name = str(channel_doc.get("channel_title") or "").strip()
+                if not channel_name:
+                    channel_name = str(channel_doc.get("channel_username") or "").strip()
+                    if channel_name:
+                        channel_name = f"@{channel_name}" if not channel_name.startswith("@") else channel_name
+                if not channel_name:
+                    channel_name = "Channel"
+
+            # Send lightweight channel view response
+            try:
+                keyboard = InlineKeyboardMarkup(
+                    [[InlineKeyboardButton(f"📢 {channel_name}", url=f"tg://openmessage?user_id={int(user_id)}")]]
+                )
+                await safe_send_message(
+                    client,
+                    user_id,
+                    f"⚡ Here's the channel you joined:\n\n**{channel_name}**",
+                    reply_markup=keyboard,
+                )
+            except Exception:
+                logger.warning("/start channel: safe_send_message failed for user=%s", user_id, exc_info=True)
+
+        except Exception:
+            logger.warning("/start channel: unexpected error", exc_info=True)
+        # Important: return immediately to avoid sending default UI
+        return
+
     # NORMAL START FLOW (only runs when NOT deep-link)
     try:
         await add_user(int(user.id))
@@ -138,24 +206,26 @@ async def start_command(client, message):
     except Exception:
         logger.warning("/start: send_start_ui failed for %s", user.id, exc_info=True)
 
-async def send_start_ui(client, chat_id: int | str, text: str | None = None):
+async def send_start_ui(client, chat_id: int | str, text: str | None = None, reply_markup=None):
     """Send the same UI and content as `/start` to `chat_id`.
 
     This helper is safe to call from other modules and respects the same
     formatting and keyboard as the `/start` command.  Pass a custom ``text``
     to override the default start message (e.g. for personalised paused flows).
+    Optionally pass custom ``reply_markup`` to replace the default keyboard.
     """
     if not bot.is_connected:
         logger.warning("send_start_ui: skipped send to chat=%s — bot is not connected", chat_id)
         return False
     effective_text = text if text is not None else START_TEXT
+    effective_markup = reply_markup if reply_markup is not None else _build_start_markup()
     try:
-        await send_image(client, chat_id, text=safe_caption(effective_text), reply_markup=_build_start_markup())
+        await send_image(client, chat_id, text=safe_caption(effective_text), reply_markup=effective_markup)
         return True
     except Exception:
         # Fallback to plain text if send_image fails
         try:
-            await client.send_message(chat_id, safe_caption(effective_text), reply_markup=_build_start_markup())
+            await client.send_message(chat_id, safe_caption(effective_text), reply_markup=effective_markup)
             return True
         except Exception:
             # swallow — caller should handle logging

@@ -334,3 +334,48 @@ async def claim_channel_milestone(channel_id: int, milestone: int) -> bool:
 		upsert=False,
 	)
 	return result.modified_count == 1
+
+
+async def cache_operational_invite_link(channel_id: int, invite_link: str) -> None:
+	"""Cache a request-enabled operational invite link for a channel.
+	
+	Only called after operational proof (join request approval).
+	Link is validated before use via get_operational_invite_link().
+	"""
+	await _ensure_indexes()
+	now = datetime.now(timezone.utc)
+	await channels_collection.update_one(
+		{"channel_id": int(channel_id)},
+		{
+			"$set": {
+				"operational_invite_link": str(invite_link),
+				"operational_invite_link_cached_at": now,
+				"updated_at": now,
+			},
+		},
+		upsert=False,
+	)
+
+
+async def get_operational_invite_link(channel_id: int) -> str | None:
+	"""Retrieve cached operational invite link if available.
+	
+	Returns None if not cached or link is stale (>1 hour).
+	"""
+	await _ensure_indexes()
+	now = datetime.now(timezone.utc)
+	stale_before = now - timedelta(hours=1)
+	
+	doc = await channels_collection.find_one(
+		{
+			"channel_id": int(channel_id),
+			"operational_invite_link": {"$exists": True},
+			"operational_invite_link_cached_at": {"$gte": stale_before},
+		},
+		{"_id": 0, "operational_invite_link": 1},
+	)
+	
+	if not doc:
+		return None
+	
+	return str(doc.get("operational_invite_link") or "")

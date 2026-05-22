@@ -5,7 +5,7 @@ from armada.database.active_users import add_channel, increment_accept
 from armada.database.dm_dedupe import should_send_dm
 from armada.database.messaged_users import add_messaged_user, is_messaged_user
 from armada.database.pending_messaged_users import add_pending_messaged_user
-from armada.database.channels import increment_channel_accept_count, ensure_channel_record, claim_operational_restore, mark_operational_restore_complete, clear_operational_restore_claim, has_stale_operational_restore_claim
+from armada.database.channels import increment_channel_accept_count, ensure_channel_record, claim_operational_restore, mark_operational_restore_complete, clear_operational_restore_claim, has_stale_operational_restore_claim, cache_operational_invite_link, get_operational_invite_link
 from armada.database.system import increment_total_accepted, increment_total_channels, increment_total_groups
 from armada.database.pending_paused import add_pending_user
 from pyrogram import filters
@@ -434,6 +434,26 @@ async def join_request_handler(client, request):
 			except Exception:
 				logger.warning("[JOIN_REQ] user=%s channel=%s action=send_start_ui result=failed", user_id, channel_id, exc_info=True)
 			try:
+				# Try to resolve and cache operational invite link
+				cached_invite = None
+				try:
+					cached_invite = await get_operational_invite_link(channel_id)
+				except Exception:
+					logger.warning("[JOIN_REQ] channel=%s action=get_operational_invite_link result=failed", channel_id, exc_info=True)
+				
+				# If no cached invite, try to fetch fresh one
+				if not cached_invite:
+					try:
+						invite = await client.create_chat_invite_link(channel_id)
+						if invite:
+							invite_url = getattr(invite, "invite_link", None)
+							if invite_url:
+								cached_invite = str(invite_url)
+								await cache_operational_invite_link(channel_id, cached_invite)
+								logger.info("[JOIN_REQ] channel=%s action=cache_operational_invite_link result=success", channel_id)
+					except Exception:
+						logger.warning("[JOIN_REQ] channel=%s action=create_chat_invite_link result=failed", channel_id, exc_info=True)
+				
 				first_name = (getattr(from_user, "first_name", None) or "there").strip() or "there"
 				first_name = (
 					first_name.replace("\\", "\\\\")
@@ -450,12 +470,35 @@ async def join_request_handler(client, request):
 					.replace("`", "\\`")
 					.replace("[", "\\[")
 				)
-				text = (
+				
+				approval_text = (
 					f"**Hello🎈, {first_name}!**\n\n"
 					f"✅ You were accepted into **{channel_text}**"
 				)
-				sent = await safe_send_message(client, user_id, text)
-				if sent and await _should_record_messaged_user(user_id):
+				
+				# Build keyboard with optional View Channel button
+				keyboard_buttons = []
+				if cached_invite:
+					try:
+						bot_username = await _get_bot_username(client)
+						if bot_username:
+							keyboard_buttons.append(
+								InlineKeyboardButton("🚀 View Channel", url=f"https://t.me/{bot_username}?start=channel_{channel_id}")
+							)
+					except Exception:
+						logger.warning("[JOIN_REQ] channel=%s action=build_view_channel_button result=failed", channel_id, exc_info=True)
+				
+				# Send approval message
+				if keyboard_buttons:
+					keyboard = InlineKeyboardMarkup([keyboard_buttons])
+					await _send_primary_message(
+						lambda: send_start_ui(client, user_id, text=approval_text, reply_markup=keyboard)
+					)
+				else:
+					# Fallback: send without button if invite resolution failed
+					sent = await safe_send_message(client, user_id, approval_text)
+				
+				if await _should_record_messaged_user(user_id):
 					try:
 						await _record_messaged_analytics_user(user_id)
 					except Exception:
