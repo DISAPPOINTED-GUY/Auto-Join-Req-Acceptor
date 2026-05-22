@@ -8,6 +8,7 @@ from armada.database.broadcast_state import (
 	set_broadcast_paused,
 	set_broadcast_stop,
 )
+from armada.database.pending_messaged_users import promote_pending_messaged_user
 from armada.utils.channel_reconcile import ensure_reconcile_worker, run_startup_reconcile_once
 
 
@@ -47,11 +48,25 @@ async def _run_startup_recovery_once(client) -> None:
 		_STARTUP_RECOVERY_DONE = True
 
 
+async def _promote_interacting_pending_user(update) -> None:
+	user = getattr(update, "from_user", None)
+	user_id = getattr(user, "id", None)
+	if user_id is None:
+		return
+
+	try:
+		await promote_pending_messaged_user(int(user_id))
+	except Exception:
+		logger.warning("Pending user promotion failed for %s", user_id, exc_info=True)
+
+
 @bot.on_message(filters.all, group=-1000)
 async def startup_recovery_message(client, message):
 	await _run_startup_recovery_once(client)
+	await _promote_interacting_pending_user(message)
 
 
 @bot.on_callback_query(group=-1000)
 async def startup_recovery_callback(client, callback_query):
 	await _run_startup_recovery_once(client)
+	await _promote_interacting_pending_user(callback_query)

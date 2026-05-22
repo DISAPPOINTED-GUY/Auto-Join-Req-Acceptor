@@ -78,8 +78,9 @@ async def get_global_stats() -> dict:
 	total_emperors = len({int(user_id) for user_id in EMPERORS})
 	normal_users = total_users - total_active_users
 	conversion_rate = 0.0
-	if total_users + total_messaged_users > 0:
-		conversion_rate = total_users / float(total_users + total_messaged_users)
+	if total_messaged_users > 0:
+		converted_messaged_users = max(total_messaged_users - total_pending_messaged_users, 0)
+		conversion_rate = converted_messaged_users / float(total_messaged_users)
 
 	return {
 		"total_users": int(total_users),
