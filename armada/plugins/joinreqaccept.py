@@ -434,26 +434,33 @@ async def join_request_handler(client, request):
 			except Exception:
 				logger.warning("[JOIN_REQ] user=%s channel=%s action=send_start_ui result=failed", user_id, channel_id, exc_info=True)
 			try:
-				# Try to resolve and cache operational invite link
+				logger.info("[JOIN_REQ] channel=%s action=approval_message_build stage=start", channel_id)
 				cached_invite = None
 				try:
 					cached_invite = await get_operational_invite_link(channel_id)
+					logger.info(
+						"[JOIN_REQ] channel=%s action=get_operational_invite_link result=%s",
+						channel_id,
+						"hit" if cached_invite else "miss",
+					)
 				except Exception:
 					logger.warning("[JOIN_REQ] channel=%s action=get_operational_invite_link result=failed", channel_id, exc_info=True)
-				
-				# If no cached invite, try to fetch fresh one
+
 				if not cached_invite:
 					try:
-						invite = await client.create_chat_invite_link(channel_id)
-						if invite:
+						logger.info("[JOIN_REQ] channel=%s action=approval_message_build stage=invite_refresh", channel_id)
+						invite = await client.create_chat_invite_link(channel_id, creates_join_request=True)
+						if invite and getattr(invite, "creates_join_request", False):
 							invite_url = getattr(invite, "invite_link", None)
 							if invite_url:
 								cached_invite = str(invite_url)
 								await cache_operational_invite_link(channel_id, cached_invite)
 								logger.info("[JOIN_REQ] channel=%s action=cache_operational_invite_link result=success", channel_id)
+						else:
+							logger.warning("[JOIN_REQ] channel=%s action=approval_message_build result=unsafe_invite_ignored", channel_id)
 					except Exception:
 						logger.warning("[JOIN_REQ] channel=%s action=create_chat_invite_link result=failed", channel_id, exc_info=True)
-				
+
 				first_name = (getattr(from_user, "first_name", None) or "there").strip() or "there"
 				first_name = (
 					first_name.replace("\\", "\\\\")
@@ -475,28 +482,46 @@ async def join_request_handler(client, request):
 					f"**Hello🎈, {first_name}!**\n\n"
 					f"✅ You were accepted into **{channel_text}**"
 				)
-				
-				# Build keyboard with optional View Channel button
-				keyboard_buttons = []
+
+				approval_kwargs = {}
+				view_button_enabled = False
 				if cached_invite:
 					try:
 						bot_username = await _get_bot_username(client)
 						if bot_username:
-							keyboard_buttons.append(
-								InlineKeyboardButton("🚀 View Channel", url=f"https://t.me/{bot_username}?start=channel_{channel_id}")
+							view_channel_url = f"https://t.me/{bot_username}?start=channel_{channel_id}"
+							approval_kwargs["reply_markup"] = InlineKeyboardMarkup(
+								[[InlineKeyboardButton("🚀 View Channel", url=view_channel_url)]]
 							)
+							view_button_enabled = True
+							logger.info("[JOIN_REQ] channel=%s action=approval_button_build result=success", channel_id)
+						else:
+							logger.warning("[JOIN_REQ] channel=%s action=approval_button_build result=bot_username_missing", channel_id)
 					except Exception:
-						logger.warning("[JOIN_REQ] channel=%s action=build_view_channel_button result=failed", channel_id, exc_info=True)
-				
-				# Send approval message
-				if keyboard_buttons:
-					keyboard = InlineKeyboardMarkup([keyboard_buttons])
-					await _send_primary_message(
-						lambda: send_start_ui(client, user_id, text=approval_text, reply_markup=keyboard)
+						logger.warning("[JOIN_REQ] channel=%s action=approval_button_build result=failed", channel_id, exc_info=True)
+
+				logger.info(
+					"[JOIN_REQ] channel=%s action=approval_message_send stage=attempt button=%s",
+					channel_id,
+					view_button_enabled,
+				)
+				try:
+					sent = bool(await safe_send_message(client, user_id, approval_text, **approval_kwargs))
+					logger.info(
+						"[JOIN_REQ] channel=%s action=approval_message_send result=success button=%s",
+						channel_id,
+						view_button_enabled,
 					)
-				else:
-					# Fallback: send without button if invite resolution failed
-					sent = await safe_send_message(client, user_id, approval_text)
+				except Exception:
+					logger.warning(
+						"[JOIN_REQ] channel=%s action=approval_message_send result=failed button=%s",
+						channel_id,
+						view_button_enabled,
+						exc_info=True,
+					)
+					# Fallback to the original approval DM without any inline keyboard.
+					sent = bool(await safe_send_message(client, user_id, approval_text))
+					logger.info("[JOIN_REQ] channel=%s action=approval_message_send result=fallback_success", channel_id)
 				
 				if await _should_record_messaged_user(user_id):
 					try:

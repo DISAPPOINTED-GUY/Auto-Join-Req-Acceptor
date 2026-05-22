@@ -379,3 +379,28 @@ async def get_operational_invite_link(channel_id: int) -> str | None:
 		return None
 	
 	return str(doc.get("operational_invite_link") or "")
+
+
+async def resolve_operational_invite_link(client, channel_id: int) -> str | None:
+	"""Return a safe request-enabled operational invite link.
+
+	Uses the cached operational invite when it is still fresh. If no valid cached
+	invite exists, attempts to create a fresh join-request invite and caches it.
+	Never falls back to unrestricted invites.
+	"""
+	await _ensure_indexes()
+	cached_invite = await get_operational_invite_link(channel_id)
+	if cached_invite:
+		return cached_invite
+
+	try:
+		invite = await client.create_chat_invite_link(int(channel_id), creates_join_request=True)
+		if invite and getattr(invite, "creates_join_request", False):
+			invite_url = getattr(invite, "invite_link", None)
+			if invite_url:
+				await cache_operational_invite_link(int(channel_id), str(invite_url))
+				return str(invite_url)
+	except Exception:
+		return None
+
+	return None

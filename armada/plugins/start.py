@@ -7,7 +7,7 @@ from armada.utils.message_safe import safe_send_message
 from armada.resources.texts.others import START_TEXT
 from armada.utils.image_loader import send_image
 from armada.utils.formatters import safe_caption
-from armada.database.channels import get_channel
+from armada.database.channels import get_channel, resolve_operational_invite_link
 
 
 
@@ -125,6 +125,7 @@ async def start_command(client, message):
     # Handle channel view deeplink (from approval message "View Channel" button)
     if len(cmd) > 1 and isinstance(cmd[1], str) and cmd[1].startswith("channel_"):
         try:
+            logger.info("[START] action=channel_view_deeplink stage=received user=%s payload=%s", getattr(user, "id", None), cmd[1])
             try:
                 channel_part = cmd[1].split("_", 1)[1]
                 channel_id = int(channel_part)
@@ -153,7 +154,7 @@ async def start_command(client, message):
             except Exception:
                 pass
 
-            # Fetch channel info
+            # Fetch channel info and a safe operational invite.
             channel_doc = None
             try:
                 channel_doc = await get_channel(int(channel_id))
@@ -170,19 +171,41 @@ async def start_command(client, message):
                 if not channel_name:
                     channel_name = "Channel"
 
-            # Send lightweight channel view response
+            invite_url = None
             try:
-                keyboard = InlineKeyboardMarkup(
-                    [[InlineKeyboardButton(f"📢 {channel_name}", url=f"tg://openmessage?user_id={int(user_id)}")]]
-                )
-                await safe_send_message(
-                    client,
-                    user_id,
-                    f"⚡ Here's the channel you joined:\n\n**{channel_name}**",
-                    reply_markup=keyboard,
+                invite_url = await resolve_operational_invite_link(client, int(channel_id))
+                logger.info(
+                    "[START] action=channel_view_invite_resolve channel=%s result=%s",
+                    channel_id,
+                    "success" if invite_url else "missing",
                 )
             except Exception:
-                logger.warning("/start channel: safe_send_message failed for user=%s", user_id, exc_info=True)
+                logger.warning("/start channel: resolve_operational_invite_link failed for %s", channel_id, exc_info=True)
+
+            if invite_url:
+                try:
+                    keyboard = InlineKeyboardMarkup(
+                        [[InlineKeyboardButton(f"📢 {channel_name}", url=invite_url)]]
+                    )
+                    await safe_send_message(
+                        client,
+                        user_id,
+                        "⚡ Here's the channel you joined:",
+                        reply_markup=keyboard,
+                    )
+                    logger.info("[START] action=channel_view_send result=success channel=%s", channel_id)
+                except Exception:
+                    logger.warning("/start channel: channel view send failed for user=%s", user_id, exc_info=True)
+            else:
+                try:
+                    await safe_send_message(
+                        client,
+                        user_id,
+                        "⚠️ The channel link couldn't be fetched right now.\n\nThis may happen if the invite link was changed or temporarily unavailable.",
+                    )
+                    logger.info("[START] action=channel_view_fallback_sent result=success channel=%s", channel_id)
+                except Exception:
+                    logger.warning("/start channel: fallback warning send failed for user=%s", user_id, exc_info=True)
 
         except Exception:
             logger.warning("/start channel: unexpected error", exc_info=True)
