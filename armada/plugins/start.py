@@ -1,7 +1,7 @@
 from armada.__init__ import InlineKeyboardButton, InlineKeyboardMarkup, bot, filters, logger
 from armada.utils.access_gate import enforce_access
 from armada.database.users import update_last_active, add_user
-from armada.database.pending_messaged_users import is_pending_messaged_user, remove_pending_messaged_user
+from armada.database.pending_messaged_users import promote_pending_messaged_user
 from armada.utils.force_sub import clear_force_sub_prompt, _get_last_prompt_state
 from armada.utils.message_safe import safe_send_message
 from armada.resources.texts.others import START_TEXT
@@ -20,11 +20,7 @@ def _build_start_markup():
 
 
 async def _convert_pending_messaged_user(user_id: int) -> None:
-    if not await is_pending_messaged_user(user_id):
-        return
-
-    await remove_pending_messaged_user(user_id)
-    await add_user(user_id)
+    await promote_pending_messaged_user(user_id)
 
 
 @bot.on_message(filters.command("start"))

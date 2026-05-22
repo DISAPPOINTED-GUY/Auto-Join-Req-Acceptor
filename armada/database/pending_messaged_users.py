@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 
 from armada.__init__ import pending_messaged_users_collection
+from armada.database.users import add_user
 
 
 _index_ready = False
@@ -42,6 +43,16 @@ async def is_pending_messaged_user(user_id: int) -> bool:
 	await _ensure_pending_messaged_users_index()
 	doc = await pending_messaged_users_collection.find_one({"user_id": int(user_id)}, {"_id": 1})
 	return bool(doc)
+
+
+async def promote_pending_messaged_user(user_id: int) -> bool:
+	await _ensure_pending_messaged_users_index()
+	if not await is_pending_messaged_user(user_id):
+		return False
+
+	await add_user(int(user_id))
+	await remove_pending_messaged_user(int(user_id))
+	return True
 
 
 async def get_total_pending_messaged_users() -> int:
