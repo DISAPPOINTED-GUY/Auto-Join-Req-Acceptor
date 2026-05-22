@@ -32,6 +32,9 @@ HELP_ADVANCED_TEXT = (
     "📌 **Core Commands**\n\n"
     "`/stats`\n"
     "→ View your channel and system stats\n\n"
+
+    "`/dashboard`\n"
+    "→ Open lifecycle and recovery operations dashboard\n\n"
     
     "`/acceptall <Select Channel>`\n"
     "**→ Accept all pending join requests**\n\n"
