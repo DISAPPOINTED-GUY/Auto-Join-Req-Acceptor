@@ -368,6 +368,20 @@ async def join_request_handler(client, request):
 			)
 
 		status = str(channel_entry.get("status", "active")).lower()
+		pre_approval_restore_done = False
+		try:
+			channel_doc = await channels_collection.find_one({"channel_id": channel_id}, {"_id": 0})
+			lifecycle_state = str(((channel_doc or {}).get("lifecycle") or {}).get("state") or "").lower()
+			if status == "active" and lifecycle_state in {PHANTOM_STATE, GHOSTED_STATE}:
+				pre_approval_restore_done = await _maybe_operational_restore(client, channel_id)
+				logger.info(
+					"[JOIN_REQ] channel=%s action=pre_approval_operational_restore result=%s state=%s",
+					channel_id,
+					"success" if pre_approval_restore_done else "skipped",
+					lifecycle_state,
+				)
+		except Exception:
+			logger.warning("[JOIN_REQ] channel=%s action=pre_approval_operational_restore result=failed", channel_id, exc_info=True)
 		paused = status != "active"
 		logger.warning("JOIN_REQUEST: user=%s channel=%s paused=%s", user_id, channel_id, paused)
 		if status != "active":
@@ -584,7 +598,7 @@ async def join_request_handler(client, request):
 		# (approved OR DM dispatched). This avoids auto-resuming paused channels
 		# and ensures we only restore when we actually have operational access.
 		try:
-			if approved or primary_message_sent or (sent if 'sent' in locals() else False):
+			if (approved or primary_message_sent or (sent if 'sent' in locals() else False)) and not pre_approval_restore_done:
 				restored = await _maybe_operational_restore(client, channel_id)
 				if restored:
 					channel_display_name = channel_name or (f"@{getattr(chat, 'username', None)}" if getattr(chat, 'username', None) else None) or "this channel/group"

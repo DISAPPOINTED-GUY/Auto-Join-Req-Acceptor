@@ -567,6 +567,388 @@ async def _show_panel(callback_query, panel: str, page: int) -> None:
 	await callback_query.answer()
 
 
+_PERSONAL_STATE_ORDER = {ACTIVE_STATE: 0, "paused": 1, PHANTOM_STATE: 2, GHOSTED_STATE: 3}
+
+
+def _personal_state_icon(state: str) -> str:
+	state = str(state or ACTIVE_STATE).lower()
+	if state == ACTIVE_STATE:
+		return "🟢"
+	if state == "paused":
+		return "🟡"
+	if state == PHANTOM_STATE:
+		return "🟣"
+	if state == GHOSTED_STATE:
+		return "💀"
+	return "⚪"
+
+
+def _personal_state_order(state: str) -> int:
+	return _PERSONAL_STATE_ORDER.get(str(state or ACTIVE_STATE).lower(), 99)
+
+
+def _personal_rank_label(position: int) -> str:
+	if position == 1:
+		return "🥇"
+	if position == 2:
+		return "🥈"
+	if position == 3:
+		return "🥉"
+	return f"{position}."
+
+
+def _personal_category_title(category: str) -> str:
+	category = str(category or "").lower()
+	if category == ACTIVE_STATE:
+		return "Active"
+	if category == "paused":
+		return "Paused"
+	if category == PHANTOM_STATE:
+		return "Recovering"
+	if category == GHOSTED_STATE:
+		return "Ghosted"
+	return "Active"
+
+
+def _personal_category_icon(category: str) -> str:
+	category = str(category or "").lower()
+	if category == ACTIVE_STATE:
+		return "🟢"
+	if category == "paused":
+		return "🟡"
+	if category == PHANTOM_STATE:
+		return "🟣"
+	if category == GHOSTED_STATE:
+		return "💀"
+	return "⚪"
+
+
+async def _personal_dashboard_items(user_id: int) -> list[dict]:
+	raw_channels = await get_user_channels(int(user_id))
+	if not raw_channels:
+		return []
+
+	channel_ids: list[int] = []
+	for channel in raw_channels:
+		try:
+			channel_ids.append(int(channel.get("channel_id")))
+		except Exception:
+			continue
+
+	doc_map: dict[int, dict] = {}
+	if channel_ids:
+		docs = await channels_collection.find(
+			{"channel_id": {"$in": channel_ids}},
+			{"_id": 0},
+		).to_list(length=len(channel_ids))
+		doc_map = {int(doc.get("channel_id")): doc for doc in (docs or []) if doc.get("channel_id") is not None}
+
+	items: list[dict] = []
+	for channel in raw_channels:
+		try:
+			channel_id = int(channel.get("channel_id"))
+		except Exception:
+			continue
+
+		doc = doc_map.get(channel_id) or {}
+		lifecycle = (doc.get("lifecycle") or {})
+		entry_status = str(channel.get("status") or ACTIVE_STATE).lower()
+		lifecycle_state = str(lifecycle.get("state") or "").lower()
+		if entry_status == "paused":
+			effective_state = "paused"
+		elif lifecycle_state in {PHANTOM_STATE, GHOSTED_STATE}:
+			effective_state = lifecycle_state
+		elif entry_status in {ACTIVE_STATE, PHANTOM_STATE, GHOSTED_STATE}:
+			effective_state = entry_status
+		else:
+			effective_state = ACTIVE_STATE
+
+		merged = dict(doc)
+		merged.update(channel)
+		name = _safe_channel_name(merged)
+		invite_url = await get_operational_invite_link(channel_id)
+		items.append(
+			{
+				"channel_id": channel_id,
+				"name": name,
+				"state": effective_state,
+				"lifecycle_state": lifecycle_state,
+				"accepted_count": _as_int(channel.get("accepted_count") or doc.get("accepted_count")),
+				"last_active": channel.get("last_accept_time") or lifecycle.get("last_successful_access") or lifecycle.get("last_reconcile"),
+				"pending_count": len(await get_pending_users(channel_id)),
+				"invite_url": invite_url,
+			}
+		)
+
+	items.sort(key=lambda item: (_personal_state_order(item.get("state")), -_as_int(item.get("accepted_count")), str(item.get("name") or "").lower()))
+	return items
+
+
+def _personal_items_for_category(items: list[dict], category: str) -> list[dict]:
+	category = str(category or "").lower()
+	return [item for item in items if str(item.get("state") or ACTIVE_STATE).lower() == category]
+
+
+def _build_personal_root_keyboard(emperor: bool, has_channels: bool) -> InlineKeyboardMarkup:
+	buttons = [
+		[InlineKeyboardButton("🟢 Active", callback_data="dash:cat:active:1")],
+		[InlineKeyboardButton("🟡 Paused", callback_data="dash:cat:paused:1")],
+		[InlineKeyboardButton("🟣 Recovering", callback_data="dash:cat:phantom:1")],
+		[InlineKeyboardButton("💀 Ghosted", callback_data="dash:cat:ghosted:1")],
+	]
+	if not has_channels:
+		buttons.append([InlineKeyboardButton("🔄 Sync Channels", callback_data="dash:syncall:1")])
+	if emperor:
+		buttons.append([InlineKeyboardButton("🔙 Back", callback_data="dash:entry")])
+	buttons.append([InlineKeyboardButton("❌ Close", callback_data="close")])
+	return InlineKeyboardMarkup(buttons)
+
+
+def _render_personal_root_text(has_channels: bool) -> str:
+	if not has_channels:
+		return (
+			"⚡ No operational channels detected.\n\n"
+			"If you've already added the bot, synchronization may still be in progress."
+		)
+	return "⚡ **Personal Dashboard**\n\nChoose a category."
+
+
+def _build_personal_list_keyboard(category: str, page_items: list[dict], page: int, total_pages: int, emperor: bool) -> InlineKeyboardMarkup:
+	buttons = []
+	for item in page_items:
+		buttons.append([
+			InlineKeyboardButton(
+				f"📢 {item.get('name') or 'Channel'}",
+				callback_data=f"dash:item:{category}:{int(item.get('channel_id'))}:{page}",
+			)
+		])
+
+	nav = []
+	if page > 1:
+		nav.append(InlineKeyboardButton("⬅️", callback_data=f"dash:cat:{category}:{page - 1}"))
+	if page < total_pages:
+		nav.append(InlineKeyboardButton("➡️", callback_data=f"dash:cat:{category}:{page + 1}"))
+	if nav:
+		buttons.append(nav)
+	if emperor:
+		buttons.append([InlineKeyboardButton("🔙 Back", callback_data="dash:personal:root")])
+	buttons.append([InlineKeyboardButton("❌ Close", callback_data="close")])
+	return InlineKeyboardMarkup(buttons)
+
+
+def _render_personal_list_text(category: str, page_items: list[dict], page: int, total_pages: int, *, start_index: int = 1) -> str:
+	category_title = _personal_category_title(category)
+	category_icon = _personal_category_icon(category)
+	if not page_items:
+		return f"{category_icon} **{category_title}**\n\nNo channels found in this category."
+
+	lines = [f"{category_icon} **{category_title} • Page {page}/{total_pages}**", ""]
+	for offset, item in enumerate(page_items, start=start_index):
+		if str(category).lower() == ACTIVE_STATE:
+			lines.append(f"{_personal_rank_label(offset)} {item.get('name')} • {int(item.get('accepted_count') or 0):,}")
+		elif str(category).lower() == "paused":
+			lines.append(f"{offset}. {item.get('name')}")
+		else:
+			lines.append(f"{offset}. {item.get('name')}")
+	lines.append("")
+	return "\n".join(lines).rstrip()
+
+
+def _build_personal_detail_keyboard(item: dict, page: int, category: str, emperor: bool) -> InlineKeyboardMarkup:
+	buttons = []
+	invite_url = str(item.get("invite_url") or "").strip()
+	if invite_url:
+		buttons.append([InlineKeyboardButton(f"📢 {item.get('name') or 'Channel'}", url=invite_url)])
+
+	state = str(item.get("state") or ACTIVE_STATE).lower()
+	channel_id = int(item.get("channel_id"))
+	if state in {PHANTOM_STATE, GHOSTED_STATE}:
+		buttons.append([InlineKeyboardButton("🔄 Sync Channel", callback_data=f"dash:syncitem:{channel_id}:{category}:{page}")])
+	else:
+		buttons.append([InlineKeyboardButton("⚙️ Manage", callback_data=f"dash:manage:{channel_id}:{category}:{page}")])
+
+	buttons.append([InlineKeyboardButton("🔙 Back", callback_data=f"dash:cat:{category}:{page}")])
+	buttons.append([InlineKeyboardButton("❌ Close", callback_data="close")])
+	return InlineKeyboardMarkup(buttons)
+
+
+def _render_personal_detail_text(item: dict) -> str:
+	state = str(item.get("state") or ACTIVE_STATE).lower()
+	name = str(item.get("name") or "Channel").strip() or "Channel"
+	if state == ACTIVE_STATE:
+		return (
+			f"🟢 **{name}**\n\n"
+			f"⚡ Accepted: {int(item.get('accepted_count') or 0):,}\n"
+			f"🕒 Last Active: {_format_relative_time(item.get('last_active'))}"
+		)
+	if state == "paused":
+		pending_count = int(item.get("pending_count") or 0)
+		return (
+			f"🟡 **{name}**\n\n"
+			"⚠️ Pending approvals paused\n"
+			f"📩 Queue preserved{f' ({pending_count:,})' if pending_count else ''}"
+		)
+	if state == PHANTOM_STATE:
+		return (
+			f"🟣 **{name}**\n\n"
+			"⚠️ Recovering operational access\n"
+			f"🕒 Last Operational: {_format_relative_time(item.get('last_active'))}"
+		)
+	return (
+		f"💀 **{name}**\n\n"
+		"🕒 Last Operational: {_format_relative_time(item.get('last_active'))}"
+	)
+
+
+def _build_personal_manage_keyboard(item: dict, page: int, category: str, emperor: bool) -> InlineKeyboardMarkup:
+	channel_id = int(item.get("channel_id"))
+	buttons = [
+		[InlineKeyboardButton("⚡ Accept Pending", callback_data=f"accept:{channel_id}")],
+		[InlineKeyboardButton("📡 Accept All", callback_data=f"acceptall:{channel_id}")],
+		[InlineKeyboardButton("⏸ Pause", callback_data=f"pause:{channel_id}")],
+		[InlineKeyboardButton("▶ Resume", callback_data=f"resume:{channel_id}")],
+		[InlineKeyboardButton("🔙 Back", callback_data=f"dash:item:{category}:{channel_id}:{page}")],
+		[InlineKeyboardButton("❌ Close", callback_data="close")],
+	]
+	return InlineKeyboardMarkup(buttons)
+
+
+def _render_personal_manage_text(item: dict) -> str:
+	return f"⚙️ Manage **{str(item.get('name') or 'Channel').strip() or 'Channel'}**"
+
+
+async def _sync_personal_channel_v2(client, user_id: int, item: dict) -> tuple[bool, str]:
+	channel_id = int(item.get("channel_id"))
+	channel_doc = await channels_collection.find_one({"channel_id": channel_id}, {"_id": 0})
+	if not channel_doc:
+		return False, "Channel not found"
+
+	allowed, reason = await can_control_channel(int(user_id), channel_id)
+	if not allowed:
+		return False, reason
+
+	state = str(item.get("state") or ACTIVE_STATE).lower()
+	underlying_state = str(item.get("lifecycle_state") or "").lower()
+	pending_users = await get_pending_users(channel_id)
+	if state == "paused" and pending_users:
+		pending_user_id = random.choice(list(pending_users))
+		try:
+			await client.approve_chat_join_request(channel_id, int(pending_user_id))
+			await remove_pending_user(channel_id, int(pending_user_id))
+			await increment_accept(int(user_id), channel_id)
+			channel_total = await increment_channel_accept_count(channel_id)
+			await increment_total_accepted()
+			await check_and_log_milestone(client, int(user_id), channel_id, accepted_count=channel_total)
+			await set_status(int(user_id), channel_id, ACTIVE_STATE)
+			if underlying_state in {PHANTOM_STATE, GHOSTED_STATE}:
+				await restore_operational_truth(channel_id, reason="dashboard_sync_proof")
+			return True, "⚡ Channel synchronized successfully."
+		except Exception:
+			logger.warning("[DASHBOARD] channel=%s action=sync_pending result=failed", channel_id, exc_info=True)
+			return False, "⚠️ Waiting for a new join request to verify operational access."
+
+	lifecycle_state = str(((channel_doc or {}).get("lifecycle") or {}).get("state") or "").lower()
+	if lifecycle_state in {PHANTOM_STATE, GHOSTED_STATE}:
+		try:
+			result_state = await reconcile_channel(client, channel_doc)
+			if result_state == ACTIVE_STATE:
+				await set_status(int(user_id), channel_id, ACTIVE_STATE)
+				return True, "⚡ Channel synchronized successfully."
+		except Exception:
+			logger.warning("[DASHBOARD] channel=%s action=sync_reconcile result=failed", channel_id, exc_info=True)
+		return False, "⚠️ Waiting for a new join request to verify operational access."
+
+	try:
+		result_state = await reconcile_channel(client, channel_doc)
+		if result_state == ACTIVE_STATE:
+			return True, "⚡ Channel synchronized successfully."
+	except Exception:
+		logger.warning("[DASHBOARD] channel=%s action=sync_probe result=failed", channel_id, exc_info=True)
+	return False, "⚠️ Waiting for a new join request to verify operational access."
+
+
+async def _sync_personal_channels_v2(client, user_id: int) -> int:
+	items = await _personal_dashboard_items(user_id)
+	if not items:
+		await reconcile_due_lifecycle_channels(client, limit=25)
+		return 0
+
+	processed = 0
+	for item in items:
+		state = str(item.get("state") or ACTIVE_STATE).lower()
+		if state not in {"paused", PHANTOM_STATE, GHOSTED_STATE}:
+			continue
+		success, _message = await _sync_personal_channel_v2(client, user_id, item)
+		if success:
+			processed += 1
+	return processed
+
+
+async def _show_personal_root_v2(client, target, user_id: int, *, emperor: bool) -> None:
+	items = await _personal_dashboard_items(user_id)
+	if not items:
+		await target.reply(
+			_render_personal_root_text(False),
+			reply_markup=InlineKeyboardMarkup(
+				[
+					[InlineKeyboardButton("🔄 Sync Channels", callback_data="dash:syncall:1")],
+					*([[InlineKeyboardButton("🔙 Back", callback_data="dash:entry")]] if emperor else []),
+					[InlineKeyboardButton("❌ Close", callback_data="close")],
+				]
+			),
+		)
+		return
+
+	await target.reply(_render_personal_root_text(True), reply_markup=_build_personal_root_keyboard(emperor, True))
+
+
+async def _safe_edit_or_reply(callback_query, text: str, reply_markup=None):
+	try:
+		await callback_query.message.edit_text(text, reply_markup=reply_markup)
+		return
+	except MessageNotModified:
+		return
+	except Exception:
+		try:
+			await callback_query.message.reply(text, reply_markup=reply_markup)
+		except Exception:
+			pass
+
+
+async def _show_personal_category_v2(callback_query, user_id: int, category: str, page: int, *, emperor: bool) -> None:
+	items = await _personal_dashboard_items(user_id)
+	category_items = _personal_items_for_category(items, category)
+	page_items, page_num, total_pages = _paginate(category_items, page)
+	text = _render_personal_list_text(category, page_items, page_num, total_pages, start_index=((page_num - 1) * _PAGE_SIZE) + 1)
+	keyboard = _build_personal_list_keyboard(category, page_items, page_num, total_pages, emperor)
+	await _safe_edit_or_reply(callback_query, text, reply_markup=keyboard)
+	await callback_query.answer()
+
+
+async def _show_personal_detail_v2(callback_query, user_id: int, category: str, channel_id: int, page: int, *, emperor: bool) -> None:
+	items = await _personal_dashboard_items(user_id)
+	item = next((entry for entry in items if int(entry.get("channel_id", 0)) == int(channel_id)), None)
+	if not item:
+		await callback_query.answer("Channel not found", show_alert=True)
+		return
+	text = _render_personal_detail_text(item)
+	keyboard = _build_personal_detail_keyboard(item, page, category, emperor)
+	await _safe_edit_or_reply(callback_query, text, reply_markup=keyboard)
+	await callback_query.answer()
+
+
+async def _show_personal_manage_v2(callback_query, user_id: int, category: str, channel_id: int, page: int, *, emperor: bool) -> None:
+	items = await _personal_dashboard_items(user_id)
+	item = next((entry for entry in items if int(entry.get("channel_id", 0)) == int(channel_id)), None)
+	if not item:
+		await callback_query.answer("Channel not found", show_alert=True)
+		return
+	text = _render_personal_manage_text(item)
+	keyboard = _build_personal_manage_keyboard(item, page, category, emperor)
+	await _safe_edit_or_reply(callback_query, text, reply_markup=keyboard)
+	await callback_query.answer()
+
+
 @bot.on_message(filters.command("dashboard"))
 async def dashboard_command(client, message):
 	logger.info(
@@ -580,10 +962,21 @@ async def dashboard_command(client, message):
 	user = getattr(message, "from_user", None)
 	if not user:
 		return
-	if await is_emperor(int(user.id)):
-		await message.reply("⚡ Dashboard\n\nChoose a dashboard to open.", reply_markup=_build_dashboard_entry_keyboard())
+	user_id = int(user.id)
+	if await is_emperor(user_id):
+		await message.reply(
+			"⚡ Dashboard\n\nChoose a dashboard to open.",
+			reply_markup=InlineKeyboardMarkup(
+				[
+					[InlineKeyboardButton("🤖 Bot Dashboard", callback_data="dash:bot")],
+					[InlineKeyboardButton("👤 Personal Dashboard", callback_data="dash:personal:root")],
+					[InlineKeyboardButton("❌ Close", callback_data="close")],
+				]
+			),
+		)
 		return
-	await _show_personal_dashboard_message(client, message, int(user.id), page=1, emperor=False)
+
+	await _show_personal_root_v2(client, message, user_id, emperor=False)
 
 
 @bot.on_callback_query(filters.regex(r"^dash:entry$"))
@@ -596,108 +989,22 @@ async def dashboard_entry_callback(client, callback_query):
 		await callback_query.answer("Unauthorized", show_alert=True)
 		return
 
-	await _safe_edit(callback_query, "⚡ Dashboard\n\nChoose a dashboard to open.", reply_markup=_build_dashboard_entry_keyboard())
+	await _safe_edit(
+		callback_query,
+		"⚡ Dashboard\n\nChoose a dashboard to open.",
+		reply_markup=InlineKeyboardMarkup(
+			[
+				[InlineKeyboardButton("🤖 Bot Dashboard", callback_data="dash:bot")],
+				[InlineKeyboardButton("👤 Personal Dashboard", callback_data="dash:personal:root")],
+				[InlineKeyboardButton("❌ Close", callback_data="close")],
+			]
+		),
+	)
 	await callback_query.answer()
 
 
-@bot.on_callback_query(filters.regex(r"^dash:personal:\d+$"))
-async def dashboard_personal_callback(client, callback_query):
-	if not await enforce_access(client, callback_query):
-		return
-
-	user = getattr(callback_query, "from_user", None)
-	if not user:
-		await callback_query.answer()
-		return
-
-	await _show_personal_dashboard_edit(callback_query, int(user.id), page=int(str(callback_query.data).split(":")[-1]), emperor=await is_emperor(int(user.id)))
-
-
-@bot.on_callback_query(filters.regex(r"^dash:manage:-?\d+:\d+$"))
-async def dashboard_manage_callback(client, callback_query):
-	if not await enforce_access(client, callback_query):
-		return
-
-	user = getattr(callback_query, "from_user", None)
-	if not user:
-		await callback_query.answer()
-		return
-
-	try:
-		_, _, channel_part, page_part = str(getattr(callback_query, "data", "")).split(":")
-		channel_id = int(channel_part)
-		page = int(page_part)
-	except Exception:
-		await callback_query.answer()
-		return
-
-	allowed, reason = await can_control_channel(int(user.id), channel_id)
-	if not allowed:
-		await callback_query.answer(reason, show_alert=True)
-		return
-
-	channel_doc = await channels_collection.find_one({"channel_id": channel_id}, {"_id": 0}) or {}
-	name = _safe_channel_name(channel_doc)
-	text = f"⚙️ Manage **{name}**"
-	await _safe_edit(callback_query, text, reply_markup=_build_manage_keyboard(channel_id, page))
-	await callback_query.answer()
-
-
-@bot.on_callback_query(filters.regex(r"^dash:psync:-?\d+:\d+$"))
-async def dashboard_personal_sync_callback(client, callback_query):
-	if not await enforce_access(client, callback_query):
-		return
-
-	user = getattr(callback_query, "from_user", None)
-	if not user:
-		await callback_query.answer()
-		return
-
-	try:
-		_, _, channel_part, page_part = str(getattr(callback_query, "data", "")).split(":")
-		channel_id = int(channel_part)
-		page = int(page_part)
-	except Exception:
-		await callback_query.answer()
-		return
-
-	await _safe_edit(callback_query, "⚡ Synchronizing channel...")
-	try:
-		success, reply_text = await _sync_personal_channel(client, channel_id, int(user.id), page)
-	except Exception:
-		logger.warning("[DASHBOARD] channel=%s action=personal_sync result=failed", channel_id, exc_info=True)
-		success, reply_text = False, "⚠️ Waiting for a new join request to verify operational access."
-
-	if success:
-		await _safe_edit(callback_query, reply_text, reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data=f"dash:personal:{page}")], [InlineKeyboardButton("❌ Close", callback_data="close")]]))
-		await callback_query.answer("Synchronized")
-		return
-
-	await _safe_edit(callback_query, reply_text, reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data=f"dash:personal:{page}")], [InlineKeyboardButton("❌ Close", callback_data="close")]]))
-	await callback_query.answer()
-
-
-@bot.on_callback_query(filters.regex(r"^dash:psyncall:\d+$"))
-async def dashboard_personal_sync_all_callback(client, callback_query):
-	if not await enforce_access(client, callback_query):
-		return
-
-	user = getattr(callback_query, "from_user", None)
-	if not user:
-		await callback_query.answer()
-		return
-
-	try:
-		await _safe_edit(callback_query, "⚡ Syncing your channels...")
-		await _sync_personal_channels(client, int(user.id))
-	except Exception:
-		logger.warning("[DASHBOARD] user=%s action=sync_all result=failed", getattr(user, "id", None), exc_info=True)
-
-	await _show_personal_dashboard_edit(callback_query, int(user.id), page=1, emperor=await is_emperor(int(user.id)))
-
-
-@bot.on_callback_query(filters.regex(r"^dash:main$"))
-async def dashboard_main_callback(client, callback_query):
+@bot.on_callback_query(filters.regex(r"^dash:bot$"))
+async def dashboard_bot_callback(client, callback_query):
 	if not await enforce_access(client, callback_query):
 		return
 
@@ -709,6 +1016,11 @@ async def dashboard_main_callback(client, callback_query):
 	counts, total_accepted = await _collect_dashboard_counts()
 	await _safe_edit(callback_query, _render_dashboard_text(counts, total_accepted), reply_markup=_build_main_keyboard())
 	await callback_query.answer()
+
+
+@bot.on_callback_query(filters.regex(r"^dash:main$"))
+async def dashboard_main_callback(client, callback_query):
+	await dashboard_bot_callback(client, callback_query)
 
 
 @bot.on_callback_query(filters.regex(r"^dash:panel:(active|recovering|ghosted):\d+$"))
@@ -730,6 +1042,152 @@ async def dashboard_panel_callback(client, callback_query):
 		return
 
 	await _show_panel(callback_query, panel, page_num)
+
+
+@bot.on_callback_query(filters.regex(r"^dash:personal:root$"))
+async def dashboard_personal_root_callback(client, callback_query):
+	if not await enforce_access(client, callback_query):
+		return
+
+	user = getattr(callback_query, "from_user", None)
+	if not user:
+		await callback_query.answer()
+		return
+
+	user_id = int(user.id)
+	items = await _personal_dashboard_items(user_id)
+	keyboard = _build_personal_root_keyboard(await is_emperor(user_id), bool(items))
+	await _safe_edit(callback_query, _render_personal_root_text(bool(items)), reply_markup=keyboard)
+	await callback_query.answer()
+
+
+@bot.on_callback_query(filters.regex(r"^dash:cat:(active|paused|phantom|ghosted):\d+$"))
+async def dashboard_personal_category_callback(client, callback_query):
+	if not await enforce_access(client, callback_query):
+		return
+
+	user = getattr(callback_query, "from_user", None)
+	if not user:
+		await callback_query.answer()
+		return
+
+	try:
+		_, _, category, page = str(getattr(callback_query, "data", "")).split(":")
+		page_num = int(page)
+	except Exception:
+		await callback_query.answer()
+		return
+
+	await _show_personal_category_v2(callback_query, int(user.id), category, page_num, emperor=await is_emperor(int(user.id)))
+
+
+@bot.on_callback_query(filters.regex(r"^dash:item:(active|paused|phantom|ghosted):-?\d+:\d+$"))
+async def dashboard_personal_item_callback(client, callback_query):
+	if not await enforce_access(client, callback_query):
+		return
+
+	user = getattr(callback_query, "from_user", None)
+	if not user:
+		await callback_query.answer()
+		return
+
+	try:
+		_, _, category, channel_part, page_part = str(getattr(callback_query, "data", "")).split(":")
+		channel_id = int(channel_part)
+		page_num = int(page_part)
+	except Exception:
+		await callback_query.answer()
+		return
+
+	await _show_personal_detail_v2(callback_query, int(user.id), category, channel_id, page_num, emperor=await is_emperor(int(user.id)))
+
+
+@bot.on_callback_query(filters.regex(r"^dash:manage:-?\d+:(active|paused|phantom|ghosted):\d+$"))
+async def dashboard_personal_manage_callback(client, callback_query):
+	if not await enforce_access(client, callback_query):
+		return
+
+	user = getattr(callback_query, "from_user", None)
+	if not user:
+		await callback_query.answer()
+		return
+
+	try:
+		_, _, channel_part, category, page_part = str(getattr(callback_query, "data", "")).split(":")
+		channel_id = int(channel_part)
+		page_num = int(page_part)
+	except Exception:
+		await callback_query.answer()
+		return
+
+	allowed, reason = await can_control_channel(int(user.id), channel_id)
+	if not allowed:
+		await callback_query.answer(reason, show_alert=True)
+		return
+
+	await _show_personal_manage_v2(callback_query, int(user.id), category, channel_id, page_num, emperor=await is_emperor(int(user.id)))
+
+
+@bot.on_callback_query(filters.regex(r"^dash:syncitem:-?\d+:(active|paused|phantom|ghosted):\d+$"))
+async def dashboard_personal_sync_item_callback(client, callback_query):
+	if not await enforce_access(client, callback_query):
+		return
+
+	user = getattr(callback_query, "from_user", None)
+	if not user:
+		await callback_query.answer()
+		return
+
+	try:
+		_, _, channel_part, category, page_part = str(getattr(callback_query, "data", "")).split(":")
+		channel_id = int(channel_part)
+		page_num = int(page_part)
+	except Exception:
+		await callback_query.answer()
+		return
+
+	items = await _personal_dashboard_items(int(user.id))
+	item = next((entry for entry in items if int(entry.get("channel_id", 0)) == channel_id), None)
+	if not item:
+		await callback_query.answer("Channel not found", show_alert=True)
+		return
+
+	await _safe_edit(callback_query, "⚡ Synchronizing channel...")
+	try:
+		success, reply_text = await _sync_personal_channel_v2(client, int(user.id), item)
+	except Exception:
+		logger.warning("[DASHBOARD] channel=%s action=personal_sync result=failed", channel_id, exc_info=True)
+		success, reply_text = False, "⚠️ Waiting for a new join request to verify operational access."
+
+	if success:
+		await _safe_edit(callback_query, reply_text, reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data=f"dash:item:{category}:{channel_id}:{page_num}")], [InlineKeyboardButton("❌ Close", callback_data="close")]]))
+		await callback_query.answer("Synchronized")
+		return
+
+	await _safe_edit(callback_query, reply_text, reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data=f"dash:item:{category}:{channel_id}:{page_num}")], [InlineKeyboardButton("❌ Close", callback_data="close")]]))
+	await callback_query.answer()
+
+
+@bot.on_callback_query(filters.regex(r"^dash:syncall:\d+$"))
+async def dashboard_personal_sync_all_callback(client, callback_query):
+	if not await enforce_access(client, callback_query):
+		return
+
+	user = getattr(callback_query, "from_user", None)
+	if not user:
+		await callback_query.answer()
+		return
+
+	await _safe_edit(callback_query, "⚡ Syncing your channels...")
+	try:
+		await _sync_personal_channels_v2(client, int(user.id))
+	except Exception:
+		logger.warning("[DASHBOARD] user=%s action=sync_all result=failed", getattr(user, "id", None), exc_info=True)
+
+	items = await _personal_dashboard_items(int(user.id))
+	keyboard = _build_personal_root_keyboard(await is_emperor(int(user.id)), bool(items))
+	await _safe_edit(callback_query, _render_personal_root_text(bool(items)), reply_markup=keyboard)
+	await callback_query.answer()
 
 
 @bot.on_callback_query(filters.regex(r"^dash:sync:-?\d+:\d+$"))
