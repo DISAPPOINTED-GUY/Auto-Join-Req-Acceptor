@@ -1,8 +1,9 @@
 from datetime import datetime, timezone
 
-from armada.__init__ import EMPERORS, active_users_collection, channels_collection, pending_paused_collection, users_collection
+from armada.__init__ import EMPERORS, active_users_collection, bot, channels_collection, users_collection
 from armada.database.messaged_users import get_total_messaged_users
 from armada.database.pending_messaged_users import get_total_pending_messaged_users
+from armada.database.pending_paused import get_pending_users
 from armada.database.system import get_stats 
 from armada.database.user_channels import get_user_channels
 
@@ -32,8 +33,9 @@ async def get_active_users_count() -> int:
 
 async def _get_pending_users_count() -> int:
 	try:
-		docs = await pending_paused_collection.find({}, {"_id": 0, "user_ids": 1}).to_list(length=None)
-		return sum(len(doc.get("user_ids") or []) for doc in docs)
+		channel_docs = await channels_collection.find({}, {"_id": 0, "channel_id": 1}).to_list(length=None)
+		channel_ids = [int(doc.get("channel_id")) for doc in channel_docs if doc.get("channel_id") is not None]
+		return sum(len(await get_pending_users(channel_id)) for channel_id in channel_ids)
 	except Exception:
 		return 0
 

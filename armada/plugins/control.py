@@ -7,6 +7,16 @@ from armada.database.user_channels import get_user_channels as get_user_channels
 from armada.utils.access_gate import enforce_access
 from armada.utils.channel_utils import can_control_channel, cache_channel_title_if_missing, get_channel_name, resolve_channel
 from armada.utils.channel_reconcile import transition_channel_to_phantom
+from armada.utils.moderation_runtime import (
+	cancel_moderation_task,
+	find_moderation_task,
+	get_moderation_task,
+	pause_moderation_task,
+	resume_moderation_task,
+	start_moderation_task,
+	task_controls,
+	task_summary_text,
+)
 from armada.utils.ui_builder import build_channel_keyboard
 
 
@@ -404,6 +414,38 @@ async def _notifications_enabled_for_user(client, user_id: int) -> bool:
 	return True
 
 
+
+async def _launch_moderation_task(client, message, user_id: int, channel_id: int, channel_name: str, mode: str, requested: int | None = None, bulk: bool = False):
+	existing = await find_moderation_task(user_id=int(user_id), channel_id=int(channel_id))
+	if existing:
+		await message.reply("⚠️ A moderation task is already running for this channel.")
+		return None
+
+	if bulk:
+		status_message = await message.reply("⚡ Processing all pending requests...")
+	else:
+		pending_users = await get_pending_users(int(channel_id))
+		if requested is not None:
+			pending_users = pending_users[: int(requested)]
+		if not pending_users:
+			await message.reply("**No pending join requests❗.**")
+			return None
+		status_message = await message.reply("⚡ Preparing moderation task...")
+	task = await start_moderation_task(
+		client,
+		user_id=int(user_id),
+		channel_id=int(channel_id),
+		channel_name=str(channel_name),
+		mode=str(mode),
+		requested=requested,
+		bulk=bulk,
+		progress_chat_id=int(status_message.chat.id),
+		progress_message_id=int(status_message.id),
+	)
+	await _safe_update_message(client, status_message, task_summary_text(task), reply_markup=task_controls(task.task_id))
+	return task
+
+
 @bot.on_message(filters.command("notifications"))
 async def notifications_command(client, message):
 	logger.info(
@@ -489,21 +531,10 @@ async def control_channel_callback(client, callback_query):
 		return
 
 	if base_action == "acceptall":
-		updated_message = await _safe_update_message(client, callback_query.message, "⚡ Accepting all pending requests...")
-		if updated_message is None:
-			updated_message = callback_query.message
-
-		accepted, failed, remaining = await _process_accept_queue(client, channel_id, requested=None)
-		if accepted == 0:
-			await _safe_update_message(client, updated_message, "**No pending join requests.❗**")
+		task = await _launch_moderation_task(client, callback_query.message, int(user.id), channel_id, channel_name, "acceptall", bulk=True)
+		if task is None:
 			await callback_query.answer()
 			return
-
-		await _safe_update_message(
-			client,
-			updated_message,
-			f"\n**📢 {channel_name}\n✅ Accepted {accepted} users\n⚠️ Skipped {failed} users**",
-		)
 		await callback_query.answer()
 		return
 
@@ -604,15 +635,19 @@ async def accept_count_message(client, message):
 		await message.reply(reason)
 		return
 
+	channel_name = await get_channel_name(client, int(channel_id), None)
+
 	pending_users = await get_pending_users(int(channel_id))
 	if not pending_users:
 		await _clear_accept_state(int(user.id))
 		await message.reply("No pending users.")
 		return
 
-	accepted, failed, remaining = await _process_accept_queue(client, int(channel_id), requested=requested)
+	task = await _launch_moderation_task(client, message, int(user.id), int(channel_id), channel_name, "accept", requested=requested)
 	await _clear_accept_state(int(user.id))
-	await message.reply(f"✅ Accepted: {accepted} users\n⚠️ Skipped: {failed} users\n📦 Remaining: {remaining}")
+	if not task:
+		return
+	logger.info("[CONTROL] user=%s channel=%s action=accept result=queued limit=%s", user.id, channel_id, requested)
 
 
 @bot.on_message(filters.command("pause"))
@@ -738,22 +773,10 @@ async def acceptall_command(client, message):
 		return
 	
 	user_id = int(user.id)
-	pending_users = await get_pending_users(channel_id)
-	close_kb = InlineKeyboardMarkup([[InlineKeyboardButton("Close", callback_data="close")]])
-	status_message = await message.reply("⚡ Accepting all pending requests...")
-	accepted = await _accept_pending_users(client, channel_id, pending_users, None)
-	if accepted <= 0:
-		logger.info("[CONTROL] user=%s channel=%s action=acceptall result=no_pending_users", user_id, channel_id)
-		await _safe_update_message(client, status_message, "**No pending users request.❗**")
+	task = await _launch_moderation_task(client, message, user_id, int(channel_id), channel_name, "acceptall", bulk=True)
+	if task is None:
 		return
-	
-	failed = max(len(pending_users) - accepted, 0)
-	logger.info("[CONTROL] user=%s channel=%s action=acceptall result=success count=%s failed=%s", user_id, channel_id, accepted, failed)
-	await _safe_update_message(
-		client,
-		status_message,
-		f"**{channel_name}**\n\n**✅ Accepted:** {accepted} users\n**⚠️ Skipped:** {failed} users",
-	)
+	logger.info("[CONTROL] user=%s channel=%s action=acceptall result=queued", user_id, channel_id)
 
 
 @bot.on_message(filters.command("accept"))
@@ -807,15 +830,56 @@ async def accept_command(client, message):
 		return
 	
 	user_id = int(user.id)
-	accepted, failed, remaining = await _process_accept_queue(client, channel_id, requested=limit)
-
-	if accepted <= 0:
-		logger.info("[CONTROL] user=%s channel=%s action=accept result=no_pending_users limit=%s", user_id, channel_id, limit)
-		await message.reply("**No pending join requests❗.**")
+	task = await _launch_moderation_task(client, message, user_id, int(channel_id), channel_name, "accept", requested=limit)
+	if task is None:
 		return
-    
-	logger.info("[CONTROL] user=%s channel=%s action=accept result=success count=%s failed=%s remaining=%s limit=%s", user_id, channel_id, accepted, failed, remaining, limit)
-	await message.reply(
-		f"**Accepted:**✅ {accepted} users\n**⚠️ Skipped:** {failed} users\n**📦 Remaining:** {remaining}",
+	logger.info("[CONTROL] user=%s channel=%s action=accept result=queued limit=%s", user_id, channel_id, limit)
 
-	)
+
+@bot.on_callback_query(filters.regex(r"^modrt:(pause|resume|cancel):[0-9a-f]+$"))
+async def moderation_runtime_callback(client, callback_query):
+	if not await enforce_access(client, callback_query):
+		return
+
+	user = getattr(callback_query, "from_user", None)
+	if not user:
+		await callback_query.answer()
+		return
+
+	try:
+		_, action, task_id = str(getattr(callback_query, "data", "")).split(":")
+	except Exception:
+		await callback_query.answer()
+		return
+
+	task = await get_moderation_task(task_id)
+	if not task or task.task_id != task_id:
+		await callback_query.answer("⚠️ Moderation task is no longer running.", show_alert=True)
+		return
+
+	if int(task.user_id) != int(user.id) and int(user.id) not in {int(task.user_id)}:
+		allowed, reason = await can_control_channel(int(user.id), int(task.channel_id))
+		if not allowed:
+			await callback_query.answer(reason, show_alert=True)
+			return
+
+	if action == "pause":
+		updated = await pause_moderation_task(task_id)
+		if updated:
+			await _safe_update_message(client, callback_query.message, task_summary_text(updated), reply_markup=task_controls(task_id, paused=True))
+			await callback_query.answer("⏸ Moderation paused.")
+			return
+	elif action == "resume":
+		updated = await resume_moderation_task(task_id)
+		if updated:
+			await _safe_update_message(client, callback_query.message, task_summary_text(updated), reply_markup=task_controls(task_id, paused=False))
+			await callback_query.answer("▶ Moderation resumed.")
+			return
+	elif action == "cancel":
+		updated = await cancel_moderation_task(task_id)
+		if updated:
+			await _safe_update_message(client, callback_query.message, task_summary_text(updated), reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("❌ Close", callback_data="close")]]))
+			await callback_query.answer("❌ Moderation cancelled.")
+			return
+
+	await callback_query.answer()

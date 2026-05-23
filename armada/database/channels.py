@@ -316,6 +316,22 @@ async def increment_channel_accept_count(channel_id: int) -> int:
 	return int(result.get("accepted_count", 0))
 
 
+async def increment_channel_accept_count_by(channel_id: int, count: int) -> int:
+	await _ensure_indexes()
+	result = await channels_collection.find_one_and_update(
+		{"channel_id": int(channel_id)},
+		{
+			"$inc": {"accepted_count": int(count)},
+			"$set": {"updated_at": datetime.now(timezone.utc)},
+		},
+		upsert=False,
+		return_document=ReturnDocument.AFTER,
+	)
+	if not result:
+		return 0
+	return int(result.get("accepted_count", 0))
+
+
 async def claim_channel_milestone(channel_id: int, milestone: int) -> bool:
 	await _ensure_indexes()
 	result = await channels_collection.update_one(

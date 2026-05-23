@@ -109,6 +109,22 @@ async def increment_accept(user_id: int, channel_id: int) -> None:
 	)
 
 
+async def increment_accept_by(user_id: int, channel_id: int, count: int) -> None:
+	await _ensure_user_doc(user_id)
+	active_users_collection = _get_collection()
+	await active_users_collection.update_one(
+		{"user_id": int(user_id), "channels.channel_id": int(channel_id)},
+		{
+			"$inc": {
+				"channels.$.accepted_count": int(count),
+				"channels.$.accepted_today": int(count),
+			},
+			"$set": {"channels.$.last_accept_time": datetime.now(timezone.utc)},
+		},
+		upsert=False,
+	)
+
+
 async def set_status(user_id: int, channel_id: int, status: str) -> None:
 	await _ensure_user_doc(user_id)
 	if status not in {"active", "paused", "phantom", "ghosted"}:

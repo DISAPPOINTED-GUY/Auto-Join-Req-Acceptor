@@ -38,6 +38,7 @@ try:
     FORCE_SUB_CHANNELS = [
     int(value.strip()) for value in os.getenv("FORCE_SUB_CHANNELS", "").split(",") if value.strip()
 ]
+    CLN = os.getenv("CLN", "")
     BOTTOKEN = os.getenv("BOTTOKEN")
     MONGO_URI = os.getenv("MONGO_URI")
     API_ID = int(os.getenv("API_ID"))

@@ -76,8 +76,8 @@ async def _build_dm_keyboard(client):
 	if not bot_username:
 		return None
 
-	bot_cstart_url = f"https://t.me/{bot_username}?startchannel=Cyberlegends_Network&admin=invite_users+manage_chat"
-	bot_gstart_url = f"https://t.me/{bot_username}?startgroup=Cyberlegends_Network&admin=invite_users+manage_chat"
+	bot_cstart_url = f"https://t.me/{bot_username}?startchannel=Cyberlegends_Network&admin=invite_users+promote_members"
+	bot_gstart_url = f"https://t.me/{bot_username}?startgroup=Cyberlegends_Network&admin=invite_users+promote_members"
 	return InlineKeyboardMarkup(
 		[
 			[InlineKeyboardButton("➕ Add Me To Channel", url=bot_cstart_url)],

@@ -1,6 +1,6 @@
 import time
 
-from armada.__init__ import pending_paused_collection, logger
+from armada.__init__ import bot, pending_paused_collection, logger
 
 
 _index_ready = False
@@ -16,14 +16,13 @@ async def _ensure_indexes() -> None:
 
 
 async def add_pending_user(channel_id: int, user_id: int):
-	"""Add a user to pending queue with creation timestamp."""
+	"""Track pending moderation metadata for a channel."""
 	await _ensure_indexes()
 	logger.info(f"[PAUSE_QUEUE] user={user_id} channel={channel_id} action=store")
 	now = time.time()
 	await pending_paused_collection.update_one(
 		{"channel_id": int(channel_id)},
 		{
-			"$addToSet": {"user_ids": int(user_id)},
 			"$set": {
 				"updated_at": now,
 				"channel_notifications": True,  # default enabled
@@ -34,7 +33,8 @@ async def add_pending_user(channel_id: int, user_id: int):
 		},
 		upsert=True,
 	)
-	# Also store per-user metadata (created_at for tracking)
+	# Keep per-user metadata for pause/cooldown UX, but do not use it as the
+	# moderation queue source.
 	await pending_paused_collection.update_one(
 		{"channel_id": int(channel_id), f"users.{user_id}": {"$exists": False}},
 		{
@@ -65,15 +65,19 @@ async def update_last_ping_time(channel_id: int, user_id: int) -> None:
 
 
 async def get_pending_users(channel_id: int) -> list[int]:
-	"""Get all pending user IDs for a channel."""
+	"""Get all pending user IDs for a channel from Telegram."""
 	await _ensure_indexes()
-	doc = await pending_paused_collection.find_one(
-		{"channel_id": int(channel_id)},
-		{"_id": 0, "user_ids": 1},
-	)
-	if not doc:
+	try:
+		pending_users: list[int] = []
+		async for join_request in bot.get_chat_join_requests(int(channel_id), limit=0):
+			user = getattr(join_request, "user", None)
+			user_id = getattr(user, "id", None)
+			if user_id is None:
+				continue
+			pending_users.append(int(user_id))
+		return pending_users
+	except Exception:
 		return []
-	return [int(user_id) for user_id in (doc.get("user_ids") or [])]
 
 
 async def get_user_pending_info(channel_id: int, user_id: int) -> dict | None:
@@ -137,24 +141,39 @@ async def set_channel_notifications(channel_id: int, enabled: bool) -> None:
 
 
 async def remove_pending_user(channel_id: int, user_id: int):
-	"""Remove a user from pending queue."""
+	"""Remove cached pending metadata for a user."""
 	await _ensure_indexes()
 	await pending_paused_collection.update_one(
 		{"channel_id": int(channel_id)},
 		{
-			"$pull": {"user_ids": int(user_id)},
 			"$unset": {f"users.{user_id}": 1},
 		},
 	)
 	doc = await pending_paused_collection.find_one(
 		{"channel_id": int(channel_id)},
-		{"_id": 0, "user_ids": 1, "users": 1},
+		{"_id": 0, "users": 1, "channel_notifications": 1, "updated_at": 1},
 	)
-	if not doc or (not doc.get("user_ids") and not doc.get("users")):
-		await pending_paused_collection.delete_one({"channel_id": int(channel_id)})
+	if not doc:
+		return
+	if not doc.get("users"):
+		await pending_paused_collection.update_one(
+			{"channel_id": int(channel_id)},
+			{"$unset": {f"users.{user_id}": ""}},
+		)
 
 
 async def clear_channel(channel_id: int):
-	"""Clear all pending users for a channel."""
+	"""Clear cached pending metadata for a channel."""
 	await _ensure_indexes()
-	await pending_paused_collection.delete_one({"channel_id": int(channel_id)})
+	await pending_paused_collection.update_one(
+		{"channel_id": int(channel_id)},
+		{
+			"$unset": {
+				"users": "",
+			},
+			"$set": {
+				"updated_at": time.time(),
+			},
+		},
+		upsert=False,
+	)

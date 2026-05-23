@@ -10,6 +10,7 @@ from armada.database.broadcast_state import (
 )
 from armada.database.pending_messaged_users import promote_pending_messaged_user
 from armada.utils.channel_reconcile import ensure_reconcile_worker, run_startup_reconcile_once
+from armada.utils.moderation_runtime import bootstrap_moderation_runtime
 
 
 _STARTUP_RECOVERY_DONE = False
@@ -44,6 +45,7 @@ async def _run_startup_recovery_once(client) -> None:
 			return
 		await _recover_stale_broadcast_runtime_state()
 		await ensure_reconcile_worker(client)
+		await bootstrap_moderation_runtime()
 		await run_startup_reconcile_once(client)
 		_STARTUP_RECOVERY_DONE = True
 
