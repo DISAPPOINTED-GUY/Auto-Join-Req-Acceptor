@@ -1,9 +1,7 @@
 from armada.__init__ import bot, filters, InlineKeyboardMarkup, InlineKeyboardButton, logger
-from armada.utils.auth import is_emperor, verify_active_user
+from armada.utils.auth import is_emperor
 from armada.utils.access_gate import enforce_access
-from armada.utils.stats_helper import get_user_stats
-from armada.utils.formatters import format_single_channel_stats
-from armada.utils.ui_builder import build_stats_channel_keyboard
+from armada.utils.stats_helper import get_total_bot_stats
 
 
 # =========================
@@ -27,23 +25,20 @@ async def stats_command(client, message):
 
     # NORMAL USER FLOW
     if not await is_emperor(user_id):
-        if not await verify_active_user(client, user_id):
-            await message.reply("⚠️ Add me to a channel/group first to track stats.")
-            return
-
-        user_stats = await get_user_stats(user_id)
-        channels = user_stats.get("channels") or []
-
-        if not channels:
-            await message.reply("⚠️ No channels linked yet.")
-            return
-
-        if len(channels) == 1:
-            await message.reply(format_single_channel_stats(channels[0]))
-            return
-
-        keyboard = build_stats_channel_keyboard(channels)
-        await message.reply("📡 Your Channel Stats:", reply_markup=keyboard)
+        total_stats = await get_total_bot_stats()
+        await message.reply(
+            "\n".join(
+                [
+                    "📊 **ARMADA STATS**",
+                    "",
+                    f"**👤 Total Users:** {int(total_stats.get('total_users', 0)):,}",
+                    f"**🌐 Total Connected:** {int(total_stats.get('connected', 0)):,}",
+                    f"**📡 Channels:** {int(total_stats.get('total_channels', 0)):,}",
+                    f"**👥 Groups:** {int(total_stats.get('total_groups', 0)):,}",
+                    f"**⚙️ Total Request Accepted:** {int(total_stats.get('total_accepted', 0)):,}",
+                ]
+            )
+        )
         return
 
     # EMPEROR FLOW → SHOW OPTIONS

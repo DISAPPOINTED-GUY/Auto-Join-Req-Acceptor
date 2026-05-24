@@ -588,8 +588,9 @@ async def join_request_handler(client, request):
 					await increment_total_channels()
 			except Exception as exc:
 				logger.warning("[JOIN_REQ] channel=%s action=increment_global result=failed: %s", channel_id, exc)
-			# Onboarding notification moved to lifecycle bootstrap (channel_add).
-			# joinreqaccept retains minimal self-heal (record creation/stat increments)
+			# Onboarding is intentionally re-used here as a once-per-channel
+			# operational notice, so existing active channels also get the same
+			# recovery/activation message after a successful approval.
 		channel_total = await increment_channel_accept_count(channel_id)
 		await increment_total_accepted()
 		await check_and_log_milestone(client, owner_id, channel_id, accepted_count=channel_total)
@@ -603,7 +604,7 @@ async def join_request_handler(client, request):
 				if restored:
 					channel_display_name = channel_name or (f"@{getattr(chat, 'username', None)}" if getattr(chat, 'username', None) else None) or "this channel/group"
 					await send_operational_restoration_notice(client, channel_id, owner_id, channel_display_name)
-				elif channel_is_new:
+				else:
 					channel_display_name = channel_name or (f"@{getattr(chat, 'username', None)}" if getattr(chat, 'username', None) else None) or "this channel/group"
 					await send_operational_onboarding_notice(client, channel_id, owner_id, channel_display_name)
 		except Exception:

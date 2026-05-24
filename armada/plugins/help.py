@@ -1,5 +1,4 @@
 from armada.__init__ import InlineKeyboardButton, InlineKeyboardMarkup, bot, filters, logger
-from armada.utils.access_gate import enforce_access
 from armada.resources.texts.others import HELP_MAIN_TEXT
 
 
