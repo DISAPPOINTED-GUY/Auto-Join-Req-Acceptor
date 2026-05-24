@@ -12,14 +12,11 @@ from pyrogram.types import ChatPrivileges, InlineKeyboardButton, InlineKeyboardM
 
 from armada.__init__ import API_HASH, API_ID, active_users_collection, bot, logger, users_collection
 from armada.database.channels import increment_channel_accept_count, increment_channel_accept_count_by, resolve_operational_invite_link
-from armada.database.messaged_users import add_messaged_user, is_messaged_user
 from armada.database.pending_paused import remove_pending_user
-from armada.database.pending_messaged_users import add_pending_messaged_user, is_pending_messaged_user
 from armada.database.system import increment_total_accepted, increment_total_accepted_by
 from armada.database.active_users import increment_accept, increment_accept_by
 from armada.utils.channel_logger import check_and_log_milestone
 from armada.plugins.start import send_start_ui
-from armada.utils.message_safe import safe_send_message
 
 
 @dataclass
@@ -138,12 +135,6 @@ _ONBOARDING_EVENT = asyncio.Event()
 _ONBOARDING_QUEUES: dict[int, deque[OnboardingJob]] = {}
 _ONBOARDING_ORDER: deque[int] = deque()
 _ONBOARDING_WORKERS: list[asyncio.Task] = []
-_ONBOARDING_READY = False
-_ONBOARDING_CONCURRENCY = 3
-_ONBOARDING_SEMAPHORE = asyncio.Semaphore(_ONBOARDING_CONCURRENCY)
-_GLOBAL_REPLAY_PACER = ReplayThrottleState(current_delay=0.07, min_delay=0.05, max_delay=0.35)
-_GLOBAL_REPLAY_PACE_LOCK = asyncio.Lock()
-_GLOBAL_REPLAY_NEXT_ALLOWED_AT = 0.0
 _BOT_USERNAME_CACHE: tuple[str | None, float] | None = None
 _CHANNEL_INVITE_READY_CACHE: dict[int, tuple[bool, float]] = {}
 _ONBOARDING_CONTEXT_TTL = 300.0
@@ -528,85 +519,6 @@ def _escape_markdown(text: str | None) -> str:
 	)
 
 
-async def _should_send_bulk_start_message(user_id: int) -> bool:
-	if await is_messaged_user(int(user_id)):
-		return False
-	if await is_pending_messaged_user(int(user_id)):
-		return False
-	if await users_collection.find_one({"user_id": int(user_id)}, {"_id": 1}):
-		return False
-	if await active_users_collection.find_one({"user_id": int(user_id)}, {"_id": 1}):
-		return False
-	return True
-
-
-async def _should_send_bulk_approval_message(user_id: int) -> bool:
-	if await is_messaged_user(int(user_id)):
-		return False
-	if await users_collection.find_one({"user_id": int(user_id)}, {"_id": 1}):
-		return False
-	if await active_users_collection.find_one({"user_id": int(user_id)}, {"_id": 1}):
-		return False
-	return True
-
-
-async def _send_bulk_onboarding_message(
-	bot_client,
-	*,
-	channel_id: int,
-	channel_name: str,
-	snapshot: OnboardingSnapshot,
-	bot_username: str | None,
-	channel_invite_ready: bool,
-) -> tuple[bool, bool, int | None]:
-	user_id = int(snapshot.user_id)
-	first_name = _escape_markdown(snapshot.first_name or snapshot.full_name or snapshot.username or "there")
-	channel_text = _escape_markdown(channel_name)
-	should_record = await _should_send_bulk_approval_message(user_id)
-	message_sent = False
-	approval_text = (
-		f"**Hello🎈, {first_name}!**\n\n"
-		f"✅ You were accepted into **{channel_text}**"
-	)
-
-	try:
-		if await _should_send_bulk_start_message(user_id):
-			message_sent = bool(await send_start_ui(bot_client, user_id)) or message_sent
-	except FloodWait as flood_wait:
-		return message_sent, True, int(flood_wait.value)
-	except Exception:
-		logger.warning("[MTProto] channel=%s user=%s action=bulk_start_ui result=failed", channel_id, user_id, exc_info=True)
-		return message_sent, True, None
-
-	approval_kwargs = {}
-	if channel_invite_ready and bot_username:
-		try:
-			view_channel_url = f"https://t.me/{bot_username}?start=channel_{channel_id}"
-			approval_kwargs["reply_markup"] = InlineKeyboardMarkup(
-				[[InlineKeyboardButton("🚀 View Channel", url=view_channel_url)]]
-			)
-		except Exception:
-			approval_kwargs = {}
-
-	try:
-		if await _should_send_bulk_approval_message(user_id):
-			sent = await safe_send_message(bot_client, user_id, approval_text, **approval_kwargs)
-			message_sent = message_sent or bool(sent)
-	except FloodWait as flood_wait:
-		return message_sent, True, int(flood_wait.value)
-	except Exception:
-		logger.warning("[MTProto] channel=%s user=%s action=bulk_approval_dm result=failed", channel_id, user_id, exc_info=True)
-		return message_sent, True, None
-
-	if message_sent and should_record:
-		try:
-			await add_messaged_user(user_id)
-			await add_pending_messaged_user(user_id)
-		except Exception:
-			logger.warning("[MTProto] channel=%s user=%s action=bulk_onboarding_analytics result=failed", channel_id, user_id, exc_info=True)
-			return message_sent, True, None
-
-	return message_sent, False, None
 
 
 def _worker_retry_seconds() -> int | None:
@@ -747,164 +659,16 @@ async def _mark_worker_unavailable(worker: WorkerHandle, seconds: int, reason: s
 
 
 async def _ensure_onboarding_runtime_started() -> None:
+	# Onboarding DM worker disabled — mark as ready but do not spawn DM workers.
 	global _ONBOARDING_READY
 	if _ONBOARDING_READY:
 		return
 	async with _ONBOARDING_LOCK:
-		if _ONBOARDING_READY:
-			return
-		for index in range(_ONBOARDING_CONCURRENCY):
-			_ONBOARDING_WORKERS.append(asyncio.create_task(_onboarding_worker_loop(index + 1)))
 		_ONBOARDING_READY = True
 
 
-async def _enqueue_onboarding_jobs(channel_id: int, channel_name: str, snapshots: list[OnboardingSnapshot]) -> int:
-	if not snapshots:
-		return 0
-	async with _ONBOARDING_LOCK:
-		queue = _ONBOARDING_QUEUES.setdefault(int(channel_id), deque())
-		if int(channel_id) not in _ONBOARDING_ORDER:
-			_ONBOARDING_ORDER.append(int(channel_id))
-		added = 0
-		seen: set[int] = set()
-		for snapshot in snapshots:
-			user_id = int(snapshot.user_id)
-			if user_id in seen:
-				continue
-			seen.add(user_id)
-			queue.append(
-				OnboardingJob(
-					user_id=user_id,
-					channel_id=int(channel_id),
-					channel_name=str(channel_name),
-					snapshot=snapshot,
-				)
-			)
-			added += 1
-		if added:
-			_ONBOARDING_EVENT.set()
-		return added
+# `_enqueue_onboarding_jobs` removed: moderation snapshot approvals no longer enqueue onboarding jobs.
 
-
-async def _requeue_onboarding_job(job: OnboardingJob) -> None:
-	async with _ONBOARDING_LOCK:
-		queue = _ONBOARDING_QUEUES.setdefault(int(job.channel_id), deque())
-		queue.append(job)
-		if int(job.channel_id) not in _ONBOARDING_ORDER:
-			_ONBOARDING_ORDER.append(int(job.channel_id))
-		_ONBOARDING_EVENT.set()
-
-
-async def _dequeue_onboarding_job() -> tuple[OnboardingJob | None, float | None]:
-	async with _ONBOARDING_LOCK:
-		if not _ONBOARDING_ORDER:
-			return None, None
-		now = time.time()
-		min_wait: float | None = None
-		checked = 0
-		total = len(_ONBOARDING_ORDER)
-		while checked < total and _ONBOARDING_ORDER:
-			channel_id = _ONBOARDING_ORDER[0]
-			_ONBOARDING_ORDER.rotate(-1)
-			checked += 1
-			queue = _ONBOARDING_QUEUES.get(channel_id)
-			if not queue:
-				_ONBOARDING_QUEUES.pop(channel_id, None)
-				try:
-					_ONBOARDING_ORDER.remove(channel_id)
-				except ValueError:
-					pass
-				continue
-			job = queue.popleft()
-			if not queue:
-				_ONBOARDING_QUEUES.pop(channel_id, None)
-				try:
-					_ONBOARDING_ORDER.remove(channel_id)
-				except ValueError:
-					pass
-			if job.retry_at > now:
-				wait_for = max(0.05, float(job.retry_at - now))
-				min_wait = wait_for if min_wait is None else min(min_wait, wait_for)
-				queue = _ONBOARDING_QUEUES.setdefault(channel_id, deque())
-				queue.append(job)
-				if channel_id not in _ONBOARDING_ORDER:
-					_ONBOARDING_ORDER.append(channel_id)
-				continue
-			return job, None
-		return None, min_wait
-
-
-async def _await_global_replay_slot() -> None:
-	global _GLOBAL_REPLAY_NEXT_ALLOWED_AT
-	async with _GLOBAL_REPLAY_PACE_LOCK:
-		now = time.time()
-		if _GLOBAL_REPLAY_NEXT_ALLOWED_AT > now:
-			await asyncio.sleep(_GLOBAL_REPLAY_NEXT_ALLOWED_AT - now)
-		_GLOBAL_REPLAY_NEXT_ALLOWED_AT = time.time() + max(0.01, float(_GLOBAL_REPLAY_PACER.current_delay))
-
-
-async def _get_onboarding_send_context(channel_id: int) -> tuple[str | None, bool]:
-	global _BOT_USERNAME_CACHE
-	now = time.time()
-	bot_username: str | None = None
-	if _BOT_USERNAME_CACHE and _BOT_USERNAME_CACHE[1] > now:
-		bot_username = _BOT_USERNAME_CACHE[0]
-	else:
-		bot_username = await _get_bot_username(bot)
-		_BOT_USERNAME_CACHE = (bot_username, now + _ONBOARDING_CONTEXT_TTL)
-
-	invite_cached = _CHANNEL_INVITE_READY_CACHE.get(int(channel_id))
-	if invite_cached and invite_cached[1] > now:
-		return bot_username, bool(invite_cached[0])
-
-	ready = False
-	try:
-		ready = bool(await resolve_operational_invite_link(bot, int(channel_id)))
-	except Exception:
-		ready = False
-	_CHANNEL_INVITE_READY_CACHE[int(channel_id)] = (ready, now + _ONBOARDING_CONTEXT_TTL)
-	return bot_username, ready
-
-
-async def _onboarding_worker_loop(worker_id: int) -> None:
-	while True:
-		try:
-			job, wait_for = await _dequeue_onboarding_job()
-			if job is None:
-				if wait_for is None:
-					await _ONBOARDING_EVENT.wait()
-					_ONBOARDING_EVENT.clear()
-					continue
-				await asyncio.sleep(min(wait_for, 2.0))
-				continue
-
-			async with _ONBOARDING_SEMAPHORE:
-				await _await_global_replay_slot()
-				bot_username, channel_invite_ready = await _get_onboarding_send_context(job.channel_id)
-				_message_sent, hard_failure, floodwait_seconds = await _send_bulk_onboarding_message(
-					bot,
-					channel_id=job.channel_id,
-					channel_name=job.channel_name,
-					snapshot=job.snapshot,
-					bot_username=bot_username,
-					channel_invite_ready=channel_invite_ready,
-				)
-
-			if hard_failure:
-				_GLOBAL_REPLAY_PACER.record_pressure(floodwait_seconds=floodwait_seconds)
-				if job.retries < 5:
-					job.retries += 1
-					backoff = max(float(floodwait_seconds or 2), _GLOBAL_REPLAY_PACER.current_delay * 10.0)
-					job.retry_at = time.time() + backoff
-					await _requeue_onboarding_job(job)
-			else:
-				_GLOBAL_REPLAY_PACER.record_success()
-			if (_GLOBAL_REPLAY_PACER.processed % 20) == 0 or _GLOBAL_REPLAY_PACER.pressure_events:
-				_GLOBAL_REPLAY_PACER.log_state(channel_id=job.channel_id, total=max(_GLOBAL_REPLAY_PACER.processed, 1))
-		except asyncio.CancelledError:
-			raise
-		except Exception:
-			logger.warning("[MTProto] onboarding_worker=%s action=loop result=failed", worker_id, exc_info=True)
 
 
 async def _fetch_pending_snapshot_with_failover(
@@ -1265,10 +1029,6 @@ async def _run_moderation_task(bot_client, task: ModerationTask) -> None:
 			except Exception:
 				pass
 
-			try:
-				await _enqueue_onboarding_jobs(task.channel_id, task.channel_name, snapshot)
-			except Exception:
-				logger.warning("[MTProto] channel=%s action=acceptall_onboarding_enqueue result=failed", task.channel_id, exc_info=True)
 
 			task.completed = True
 			await _edit_task_message(task, final=True)
@@ -1294,7 +1054,6 @@ async def _run_moderation_task(bot_client, task: ModerationTask) -> None:
 			pending_users = pending_users[: int(task.requested)]
 		await _edit_task_message(task)
 		deferred_users: list[tuple[OnboardingSnapshot, int]] = []
-		accepted_snapshots: list[OnboardingSnapshot] = []
 
 		for user_snapshot in pending_users:
 			user_id = int(user_snapshot.user_id)
@@ -1310,7 +1069,7 @@ async def _run_moderation_task(bot_client, task: ModerationTask) -> None:
 			success, used_worker, retry_after = await _approve_request_with_failover(bot_client, selected_worker, task.channel_id, int(user_id))
 			if success:
 				task.accepted += 1
-				accepted_snapshots.append(user_snapshot)
+				# onboarding replay disabled: do not enqueue snapshot user IDs
 				if used_worker:
 					selected_worker = used_worker
 					task.workers_used.add(used_worker.index)
@@ -1344,7 +1103,7 @@ async def _run_moderation_task(bot_client, task: ModerationTask) -> None:
 				success, used_worker, retry_after = await _approve_request_with_failover(bot_client, selected_worker, task.channel_id, int(user_id))
 				if success:
 					task.accepted += 1
-					accepted_snapshots.append(user_snapshot)
+					# onboarding replay disabled: do not enqueue snapshot user IDs
 					if used_worker:
 						selected_worker = used_worker
 						task.workers_used.add(used_worker.index)
@@ -1360,11 +1119,7 @@ async def _run_moderation_task(bot_client, task: ModerationTask) -> None:
 					task.failed += 1
 				await _refresh_progress(task)
 
-		if accepted_snapshots:
-			try:
-				await _enqueue_onboarding_jobs(task.channel_id, task.channel_name, accepted_snapshots)
-			except Exception:
-				logger.warning("[MTProto] channel=%s action=accept_onboarding_enqueue result=failed", task.channel_id, exc_info=True)
+		# Onboarding replay intentionally disabled for moderation snapshot approvals
 
 		if task.cancelled:
 			await _edit_task_message(task)
