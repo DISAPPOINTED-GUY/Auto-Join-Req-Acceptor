@@ -415,12 +415,13 @@ def _build_personal_item_keyboard(item: dict, page: int) -> InlineKeyboardMarkup
 	status = str(item.get("status") or ACTIVE_STATE).lower()
 	buttons = []
 	invite_url = str(item.get("invite_url") or "").strip()
-	if invite_url:
-		buttons.append([InlineKeyboardButton(f"📢 {item.get('name') or 'Channel'}", url=invite_url)])
+	name_button_text = f"📢 {item.get('name') or 'Channel'}"
 	if status in {PHANTOM_STATE, GHOSTED_STATE}:
-		buttons.append([InlineKeyboardButton("🔄 Sync Channel", callback_data=f"dash:psync:{channel_id}:{page}")])
+		buttons.append([InlineKeyboardButton(name_button_text, callback_data=f"dash:psync:{channel_id}:{page}")])
 	else:
-		buttons.append([InlineKeyboardButton("⚙️ Manage", callback_data=f"dash:manage:{channel_id}:{page}")])
+		buttons.append([InlineKeyboardButton(name_button_text, callback_data=f"dash:manage:{channel_id}:{page}")])
+	if invite_url:
+		buttons.append([InlineKeyboardButton("🔗 Open Channel", url=invite_url)])
 	return InlineKeyboardMarkup(buttons)
 
 
@@ -1378,6 +1379,39 @@ async def dashboard_personal_manage_callback(client, callback_query):
 	await _show_personal_manage_v2(callback_query, int(user.id), category, channel_id, page_num, emperor=await is_emperor(int(user.id)))
 
 
+@bot.on_callback_query(filters.regex(r"^dash:manage:-?\d+:\d+$"))
+async def dashboard_personal_root_manage_callback(client, callback_query):
+	if not await enforce_access(client, callback_query):
+		return
+
+	user = getattr(callback_query, "from_user", None)
+	if not user:
+		await callback_query.answer()
+		return
+
+	try:
+		_, _, channel_part, page_part = str(getattr(callback_query, "data", "")).split(":")
+		channel_id = int(channel_part)
+		page_num = int(page_part)
+	except Exception:
+		await callback_query.answer()
+		return
+
+	items = await _personal_dashboard_items(int(user.id))
+	item = next((entry for entry in items if int(entry.get("channel_id", 0)) == channel_id), None)
+	if not item:
+		await callback_query.answer("Channel not found", show_alert=True)
+		return
+
+	category = str(item.get("state") or ACTIVE_STATE).lower()
+	allowed, reason = await can_control_channel(int(user.id), channel_id)
+	if not allowed:
+		await callback_query.answer(reason, show_alert=True)
+		return
+
+	await _show_personal_manage_v2(callback_query, int(user.id), category, channel_id, page_num, emperor=await is_emperor(int(user.id)))
+
+
 @bot.on_callback_query(filters.regex(r"^dash:syncitem:-?\d+:(active|paused|phantom|ghosted):\d+$"))
 async def dashboard_personal_sync_item_callback(client, callback_query):
 	if not await enforce_access(client, callback_query):
@@ -1426,6 +1460,46 @@ async def dashboard_personal_sync_item_callback(client, callback_query):
 		reply_text or "❌ Sync Failed\n\nThe bot could not fully access this channel.\n\nPlease:\n• check bot permissions\n• make sure the bot is still added\n• re-add the bot if needed",
 		reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔄 Try Again", callback_data=f"dash:syncitem:{channel_id}:{category}:{page_num}")], [InlineKeyboardButton("🔙 Back", callback_data=f"dash:item:{category}:{channel_id}:{page_num}")]]),
 	)
+	await callback_query.answer()
+
+
+@bot.on_callback_query(filters.regex(r"^dash:psync:-?\d+:\d+$"))
+async def dashboard_personal_root_sync_callback(client, callback_query):
+	if not await enforce_access(client, callback_query):
+		return
+
+	user = getattr(callback_query, "from_user", None)
+	if not user:
+		await callback_query.answer()
+		return
+
+	try:
+		_, _, channel_part, page_part = str(getattr(callback_query, "data", "")).split(":")
+		channel_id = int(channel_part)
+		page_num = int(page_part)
+	except Exception:
+		await callback_query.answer()
+		return
+
+	items = await _personal_dashboard_items(int(user.id))
+	item = next((entry for entry in items if int(entry.get("channel_id", 0)) == channel_id), None)
+	if not item:
+		await callback_query.answer("Channel not found", show_alert=True)
+		return
+
+	await _safe_edit(callback_query, "⚡ Syncing Channel...\n\nChecking:\n• bot access\n• admin permissions\n• join request access")
+	try:
+		success, reply_text = await _sync_personal_channel_v2(client, int(user.id), item)
+	except Exception:
+		logger.warning("[DASHBOARD] channel=%s action=root_sync result=failed", channel_id, exc_info=True)
+		success, reply_text = False, "❌ Unable to Sync Channel\n\nThe bot could not fully access this channel.\n\nPlease:\n• check bot permissions\n• make sure the bot is still added\n• re-add the bot if needed"
+
+	if success:
+		await _safe_edit(callback_query, f"✅ Channel Recovered\n\n📢 {item.get('name') or 'Channel'}\n\nThe channel is working normally again and has been restored automatically.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⚙️ Manage", callback_data=f"dash:manage:{channel_id}:{page_num}")], [InlineKeyboardButton("🔙 Back", callback_data="dash:personal:root")]]))
+		await callback_query.answer("Synchronized")
+		return
+
+	await _safe_edit(callback_query, reply_text or "❌ Sync Failed\n\nThe bot could not fully access this channel.\n\nPlease:\n• check bot permissions\n• make sure the bot is still added\n• re-add the bot if needed", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔄 Try Again", callback_data=f"dash:psync:{channel_id}:{page_num}")], [InlineKeyboardButton("🔙 Back", callback_data="dash:personal:root")]]))
 	await callback_query.answer()
 
 
