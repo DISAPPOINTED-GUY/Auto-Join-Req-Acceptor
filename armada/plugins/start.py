@@ -14,8 +14,8 @@ from armada.database.channels import get_channel, resolve_operational_invite_lin
 def _build_start_markup():
 	return InlineKeyboardMarkup(
 		[
-            [InlineKeyboardButton("➕ Add Me To Channel", url="https://t.me/JoinRequestAcceptorBot?startchannel=Cyberlegends_Network&admin=invite_users+promote_members")],
-            [InlineKeyboardButton("➕ Add Me To Group", url="https://t.me/JoinRequestAcceptorBot?startgroup=Cyberlegends_Network&admin=invite_users+promote_members")],
+            [InlineKeyboardButton("➕ Add Me To Channel", url="https://t.me/JoinRequestAcceptorBot?startchannel=Cyberlegends_Network&admin=invite_users+promote_members+ban_users")],
+            [InlineKeyboardButton("➕ Add Me To Group", url="https://t.me/JoinRequestAcceptorBot?startgroup=Cyberlegends_Network&admin=invite_users+promote_members+ban_users")],
 		]
 	)
 
