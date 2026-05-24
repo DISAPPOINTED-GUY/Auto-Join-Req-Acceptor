@@ -225,11 +225,8 @@ def _root_dashboard_text(has_channels: bool) -> str:
 	if not has_channels:
 		return (
 			"⚡ No Channels Found\n\n"
-			"Please add the bot to your channel first.\n\n"
-			"If the bot is already added,\n"
-			"use:\n"
-			"🔄 Sync Channel\n"
-			"to connect it."
+			"Add the bot to your channel first.\n\n"
+			"Then use Sync / Add Channel to connect it automatically."
 		)
 	return "⚡ Dashboard\n\nManage your channels and auto join requests from here."
 
@@ -276,28 +273,19 @@ def _build_channel_recovery_menu_keyboard() -> InlineKeyboardMarkup:
 
 def _build_sync_prompt_keyboard(request_id: int):
 	try:
-		from pyrogram.types import ChatPrivileges, KeyboardButton, KeyboardButtonRequestChat, ReplyKeyboardMarkup
+		from pyrogram.raw.types import ChatAdminRights, KeyboardButtonRequestPeer, KeyboardButtonRow, ReplyKeyboardMarkup, RequestPeerTypeBroadcast
 
-		try:
-			request_chat = KeyboardButtonRequestChat(
-				request_id=int(request_id),
-				chat_is_channel=True,
-				bot_is_member=True,
-				bot_administrator_rights=ChatPrivileges(can_invite_users=True),
-			)
-		except TypeError:
-			request_chat = KeyboardButtonRequestChat(
-				request_id=int(request_id),
-				chat_is_channel=True,
-				bot_is_member=True,
-			)
+		request_peer = KeyboardButtonRequestPeer(
+			text="📢 Select Channel",
+			button_id=int(request_id),
+			peer_type=RequestPeerTypeBroadcast(
+				bot_admin_rights=ChatAdminRights(invite_users=True),
+			),
+		)
 		return ReplyKeyboardMarkup(
-			[
-				[KeyboardButton("🔄 Sync Channel", request_chat=request_chat)],
-				[KeyboardButton("🔙 Back")],
-			],
-			resize_keyboard=True,
-			one_time_keyboard=True,
+			rows=[KeyboardButtonRow(buttons=[request_peer])],
+			resize=True,
+			single_use=True,
 		)
 	except Exception:
 		return None
@@ -960,7 +948,7 @@ async def _sync_personal_channel_v2(client, user_id: int, item: dict) -> tuple[b
 	channel_id = int(item.get("channel_id"))
 	channel_doc = await channels_collection.find_one({"channel_id": channel_id}, {"_id": 0})
 	if not channel_doc:
-		return False, "❌ Unable to Sync Channel\n\nThe bot is either:\n• missing permissions\n• not added correctly\n• unable to access join requests"
+		return False, "❌ Unable to Connect Channel\n\nPlease make sure:\n• the bot is added\n• admin permissions are enabled\n• join request access is allowed"
 
 	allowed, reason = await can_control_channel(int(user_id), channel_id)
 	if not allowed:
@@ -1076,24 +1064,16 @@ async def _show_personal_manage_v2(callback_query, user_id: int, category: str, 
 
 
 async def _show_sync_prompt(target, user_id: int) -> None:
+	current = _SYNC_PICKER_CONTEXT.get(int(user_id))
+	if current and current[1] > time.time():
+		return
 	request_id = _register_sync_picker(user_id)
 	keyboard = _build_sync_prompt_keyboard(request_id)
 	text = (
-		"⚡ Add or Sync a Channel\n\n"
-		"Add the bot to your channel first.\n\n"
-		"If the bot is already added,\n"
-		"use:\n"
-		"🔄 Sync Channel\n"
-		"to connect it here."
+		"⚡ Select a Channel\n\n"
+		"Choose a channel where the bot has already been added."
 	)
 	await target.reply(text, reply_markup=keyboard)
-
-
-async def _show_sync_picker_cleanup(target) -> None:
-	try:
-		await target.reply(" ", reply_markup=ReplyKeyboardRemove())
-	except Exception:
-		pass
 
 
 def _channel_link_from_chat(chat) -> str:
@@ -1151,21 +1131,32 @@ async def _sync_selected_channel_v2(client, user_id: int, channel_id: int) -> tu
 		item = await _prepare_synced_channel_item(client, user_id, channel_id)
 	except Exception:
 		logger.warning("[DASHBOARD] channel=%s action=prepare_sync_item result=failed", channel_id, exc_info=True)
-		return False, "❌ Unable to Sync Channel\n\nThe bot is either:\n• missing permissions\n• not added correctly\n• unable to access join requests", None
+		return False, "❌ Unable to Connect Channel\n\nPlease make sure:\n• the bot is added\n• admin permissions are enabled\n• join request access is allowed", None
 
 	if not item:
-		return False, "❌ Unable to Sync Channel\n\nThe bot is either:\n• missing permissions\n• not added correctly\n• unable to access join requests", None
+		return False, "❌ Unable to Connect Channel\n\nPlease make sure:\n• the bot is added\n• admin permissions are enabled\n• join request access is allowed", None
 
 	try:
 		success, reply_text = await _sync_personal_channel_v2(client, user_id, item)
 	except Exception:
 		logger.warning("[DASHBOARD] channel=%s action=selected_sync result=failed", channel_id, exc_info=True)
-		return False, "❌ Unable to Sync Channel\n\nThe bot is either:\n• missing permissions\n• not added correctly\n• unable to access join requests", item
+		return False, "❌ Unable to Connect Channel\n\nPlease make sure:\n• the bot is added\n• admin permissions are enabled\n• join request access is allowed", item
 
 	if success:
 		return True, f"✅ Channel Connected\n\n📢 {item.get('name') or 'Channel'}\n\nEverything is ready and working normally.", item
 
-	return False, reply_text or "❌ Unable to Sync Channel\n\nThe bot is either:\n• missing permissions\n• not added correctly\n• unable to access join requests", item
+	return False, reply_text or "❌ Unable to Connect Channel\n\nPlease make sure:\n• the bot is added\n• admin permissions are enabled\n• join request access is allowed", item
+
+
+def _peer_id_from_raw_peer(peer) -> int | None:
+	if peer is None:
+		return None
+	try:
+		from pyrogram.utils import get_peer_id
+
+		return int(get_peer_id(peer))
+	except Exception:
+		return None
 
 
 @bot.on_message(filters.command("dashboard"))
@@ -1445,39 +1436,46 @@ async def dashboard_sync_add_callback(client, callback_query):
 	await callback_query.answer()
 
 
-@bot.on_message(filters.create(lambda _, __, message: bool(getattr(message, "chat_shared", None))))
-async def dashboard_chat_shared_handler(client, message):
-	user = getattr(message, "from_user", None)
-	chat_shared = getattr(message, "chat_shared", None)
-	if not user or not chat_shared:
+@bot.on_raw_update()
+async def dashboard_sync_requested_peer_update(client, update, users, chats):
+	from pyrogram import raw
+
+	if not isinstance(update, (raw.types.UpdateNewMessage, raw.types.UpdateNewChannelMessage)):
+		return
+	message = getattr(update, "message", None)
+	if not isinstance(message, raw.types.MessageService):
+		return
+	action = getattr(message, "action", None)
+	if not isinstance(action, raw.types.MessageActionRequestedPeer):
 		return
 
-	request_id = getattr(chat_shared, "request_id", None)
-	if request_id is None or not _consume_sync_picker(int(user.id), int(request_id)):
+	user_id = _peer_id_from_raw_peer(getattr(message, "peer_id", None))
+	if not user_id:
+		return
+	if not _consume_sync_picker(int(user_id), int(getattr(action, "button_id", 0))):
 		return
 
-	channel_id = int(getattr(chat_shared, "chat_id", 0))
-	if channel_id == 0:
+	channel_id = _peer_id_from_raw_peer(getattr(action, "peer", None))
+	if not channel_id:
 		return
 
-	status_message = await message.reply(
+	status_message = await client.send_message(
+		int(user_id),
 		"⚡ Syncing Channel...\n\nChecking:\n• bot access\n• admin permissions\n• join request access",
-		reply_markup=None,
+		reply_markup=ReplyKeyboardRemove(),
 	)
 	try:
-		success, reply_text, item = await _sync_selected_channel_v2(client, int(user.id), channel_id)
+		success, reply_text, item = await _sync_selected_channel_v2(client, int(user_id), int(channel_id))
 	except Exception:
 		logger.warning("[DASHBOARD] channel=%s action=picker_sync result=failed", channel_id, exc_info=True)
-		success, reply_text, item = False, "❌ Unable to Sync Channel\n\nThe bot is either:\n• missing permissions\n• not added correctly\n• unable to access join requests", None
-
-	await _show_sync_picker_cleanup(message)
+		success, reply_text, item = False, "❌ Unable to Connect Channel\n\nPlease make sure:\n• the bot is added\n• admin permissions are enabled\n• join request access is allowed", None
 
 	if success and item:
 		await status_message.edit_text(
 			reply_text,
 			reply_markup=InlineKeyboardMarkup(
 				[
-					[InlineKeyboardButton("⚙️ Manage", callback_data=f"dash:manage:{channel_id}:active:1")],
+					[InlineKeyboardButton("⚙️ Manage Channel", callback_data=f"dash:manage:{int(channel_id)}:active:1")],
 					[InlineKeyboardButton("🔙 Back", callback_data="dash:entry")],
 				]
 			),
@@ -1485,7 +1483,7 @@ async def dashboard_chat_shared_handler(client, message):
 		return
 
 	await status_message.edit_text(
-		reply_text or "❌ Unable to Sync Channel\n\nThe bot is either:\n• missing permissions\n• not added correctly\n• unable to access join requests",
+		reply_text or "❌ Unable to Connect Channel\n\nPlease make sure:\n• the bot is added\n• admin permissions are enabled\n• join request access is allowed",
 		reply_markup=InlineKeyboardMarkup(
 			[
 				[InlineKeyboardButton("🔄 Try Again", callback_data="dash:sync:add")],
@@ -1501,7 +1499,7 @@ async def dashboard_sync_back_message(client, message):
 	if not user or int(user.id) not in _SYNC_PICKER_CONTEXT:
 		return
 	_clear_sync_picker(int(user.id))
-	await _show_sync_picker_cleanup(message)
+	await message.reply("⚡ Returning to dashboard...", reply_markup=ReplyKeyboardRemove())
 	items = await _personal_dashboard_items(int(user.id))
 	await message.reply(_render_personal_root_text(bool(items)), reply_markup=_build_personal_root_keyboard(False, bool(items)))
 
