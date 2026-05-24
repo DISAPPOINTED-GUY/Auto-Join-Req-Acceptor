@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 from pyrogram import Client
-from pyrogram.errors import FloodWait, UserAlreadyParticipant, UserNotParticipant
+from pyrogram.errors import ChatAdminRequired, FloodWait, UserAlreadyParticipant, UserNotParticipant
 from pyrogram.types import ChatPrivileges, InlineKeyboardButton, InlineKeyboardMarkup
 
 from armada.__init__ import API_HASH, API_ID, active_users_collection, bot, logger, users_collection
@@ -209,6 +209,58 @@ async def _verify_worker_admin(bot_client, worker: WorkerHandle, channel_id: int
 		privilege_snapshot,
 		{"can_invite_users": True},
 	)
+	return False
+
+
+async def _log_bot_admin_state(bot_client, channel_id: int) -> object | None:
+	try:
+		bot_member = await bot_client.get_chat_member(int(channel_id), "self")
+	except Exception:
+		logger.warning(
+			"[MTProto] bot_admin_state result=failed channel=%s",
+			channel_id,
+			exc_info=True,
+		)
+		return None
+
+	status_value = getattr(bot_member, "status", None)
+	status = str(getattr(status_value, "value", status_value) or "").lower()
+	privileges = getattr(bot_member, "privileges", None)
+	privilege_snapshot = {
+		"can_invite_users": bool(getattr(privileges, "can_invite_users", False)) if privileges else False,
+		"can_promote_members": bool(getattr(privileges, "can_promote_members", False)) if privileges else False,
+		"can_manage_chat": bool(getattr(privileges, "can_manage_chat", False)) if privileges else False,
+		"can_change_info": bool(getattr(privileges, "can_change_info", False)) if privileges else False,
+		"can_delete_messages": bool(getattr(privileges, "can_delete_messages", False)) if privileges else False,
+		"can_restrict_members": bool(getattr(privileges, "can_restrict_members", False)) if privileges else False,
+		"can_manage_video_chats": bool(getattr(privileges, "can_manage_video_chats", False)) if privileges else False,
+		"can_manage_topics": bool(getattr(privileges, "can_manage_topics", False)) if privileges else False,
+		"can_manage_direct_messages": bool(getattr(privileges, "can_manage_direct_messages", False)) if privileges else False,
+		"can_manage_tags": bool(getattr(privileges, "can_manage_tags", False)) if privileges else False,
+		"can_post_messages": bool(getattr(privileges, "can_post_messages", False)) if privileges else False,
+		"can_edit_messages": bool(getattr(privileges, "can_edit_messages", False)) if privileges else False,
+		"can_pin_messages": bool(getattr(privileges, "can_pin_messages", False)) if privileges else False,
+		"can_post_stories": bool(getattr(privileges, "can_post_stories", False)) if privileges else False,
+		"can_edit_stories": bool(getattr(privileges, "can_edit_stories", False)) if privileges else False,
+		"can_delete_stories": bool(getattr(privileges, "can_delete_stories", False)) if privileges else False,
+	}
+	logger.info(
+		"[MTProto] bot_admin_state channel=%s status=%s privileges=%s",
+		channel_id,
+		status,
+		privilege_snapshot,
+	)
+	return bot_member
+
+
+def _is_promote_forbidden_error(exc: Exception) -> bool:
+	message = str(exc).upper()
+	if "RIGHT_FORBIDDEN" in message:
+		return True
+	if "NOT_ENOUGH RIGHTS" in message:
+		return True
+	if isinstance(exc, ChatAdminRequired):
+		return True
 	return False
 
 
@@ -839,8 +891,7 @@ async def _bot_has_promote_members(bot_client, channel_id: int) -> bool:
 
 		privileges = getattr(member, "privileges", None)
 		can_promote_members = bool(getattr(privileges, "can_promote_members", False))
-		can_add_admins = bool(getattr(privileges, "can_add_admins", False))
-		if not (can_promote_members or can_add_admins):
+		if not can_promote_members:
 			logger.warning("[MTProto] channel=%s action=promote_preflight result=missing_promote_members", channel_id)
 			_PROMOTE_PREFLIGHT_CACHE[int(channel_id)] = (False, now + _PROMOTE_PREFLIGHT_TTL)
 			return False
@@ -932,11 +983,13 @@ async def _ensure_worker_access(bot_client, worker: WorkerHandle, channel_id: in
 		worker.index,
 		channel_id,
 	)
+	await _log_bot_admin_state(bot_client, channel_id)
 
 	try:
 		logger.info(
-			"[MTProto] worker=%s action=prepare stage=promoting payload=%s channel=%s",
+			"[MTProto] worker=%s action=prepare stage=promoting worker_id=%s payload=%s channel=%s",
 			worker.index,
+			worker.user_id,
 			{"can_invite_users": True},
 			channel_id,
 		)
@@ -950,10 +1003,25 @@ async def _ensure_worker_access(bot_client, worker: WorkerHandle, channel_id: in
 		worker.prepared_channels.discard(channel_id)
 		await _mark_worker_unavailable(worker, int(flood_wait.value), "promote_floodwait")
 		return False
-	except Exception:
+	except Exception as exc:
 		worker.prepared_channels.discard(channel_id)
+		if _is_promote_forbidden_error(exc):
+			logger.warning(
+				"[MTProto] worker=%s action=promote result=failed channel=%s reason=bot_promote_forbidden worker_id=%s",
+				worker.index,
+				channel_id,
+				worker.user_id,
+				exc_info=True,
+			)
+			return False
 		await _mark_worker_unavailable(worker, 60, "promote_failed")
-		logger.warning("[MTProto] worker=%s action=promote result=failed channel=%s", worker.index, channel_id, exc_info=True)
+		logger.warning(
+			"[MTProto] worker=%s action=promote result=failed channel=%s worker_id=%s",
+			worker.index,
+			channel_id,
+			worker.user_id,
+			exc_info=True,
+		)
 		return False
 
 	if not await _verify_worker_admin(bot_client, worker, channel_id):
