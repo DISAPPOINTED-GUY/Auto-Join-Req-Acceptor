@@ -153,6 +153,65 @@ def _split_worker_sessions(raw_sessions: str) -> list[str]:
 	return [segment.strip() for segment in str(raw_sessions or "").split(",") if segment.strip()]
 
 
+def _worker_privilege_snapshot(member) -> tuple[str, dict[str, bool]]:
+	status_value = getattr(member, "status", None)
+	status = str(getattr(status_value, "value", status_value) or "").lower()
+	privileges = getattr(member, "privileges", None)
+	return status, {
+		"can_invite_users": bool(getattr(privileges, "can_invite_users", False)) if privileges else False,
+	}
+
+
+def _worker_has_required_rights(member) -> bool:
+	status, privilege_snapshot = _worker_privilege_snapshot(member)
+	if status in {"creator", "owner"}:
+		return True
+	if status != "administrator":
+		return False
+
+	return bool(privilege_snapshot.get("can_invite_users", False))
+
+
+async def _verify_worker_admin(bot_client, worker: WorkerHandle, channel_id: int) -> bool:
+	try:
+		member = await bot_client.get_chat_member(int(channel_id), int(worker.user_id))
+	except Exception:
+		logger.warning(
+			"[MTProto] worker=%s action=verify_admin result=failed channel=%s",
+			worker.index,
+			channel_id,
+			exc_info=True,
+		)
+		return False
+
+	status, privilege_snapshot = _worker_privilege_snapshot(member)
+	logger.info(
+		"[MTProto] worker=%s action=verify_admin current_privileges=%s required_privileges=%s channel=%s",
+		worker.index,
+		privilege_snapshot,
+		{"can_invite_users": True},
+		channel_id,
+	)
+
+	if _worker_has_required_rights(member):
+		logger.info(
+			"[MTProto] worker=%s action=verify_admin result=success channel=%s",
+			worker.index,
+			channel_id,
+		)
+		return True
+
+	logger.warning(
+		"[MTProto] worker=%s action=verify_admin result=failed channel=%s status=%s current_privileges=%s required_privileges=%s",
+		worker.index,
+		channel_id,
+		status,
+		privilege_snapshot,
+		{"can_invite_users": True},
+	)
+	return False
+
+
 def _task_text(task: ModerationTask) -> str:
 	status = "⏸ Paused" if task.paused else "▶ Running"
 	if task.cancelled:
@@ -656,8 +715,10 @@ async def _fetch_pending_snapshot_with_failover(
 				snapshot = snapshot[: int(limit)]
 			return snapshot, worker, None
 		except FloodWait as flood_wait:
+			worker.prepared_channels.discard(channel_id)
 			await _mark_worker_unavailable(worker, int(flood_wait.value), "snapshot_floodwait")
 		except Exception:
+			worker.prepared_channels.discard(channel_id)
 			await _mark_worker_unavailable(worker, 45, "snapshot_failed")
 
 	return [], None, _worker_retry_seconds()
@@ -712,42 +773,114 @@ async def _bot_has_promote_members(bot_client, channel_id: int) -> bool:
 
 
 async def _ensure_worker_access(bot_client, worker: WorkerHandle, channel_id: int) -> bool:
-	if channel_id in worker.prepared_channels:
+	if await _verify_worker_admin(bot_client, worker, channel_id):
+		if channel_id not in worker.prepared_channels:
+			worker.prepared_channels.add(channel_id)
+			logger.info(
+				"[MTProto] worker=%s action=prepare stage=prepared channel=%s",
+				worker.index,
+				channel_id,
+			)
 		return True
+
+	if channel_id in worker.prepared_channels:
+		worker.prepared_channels.discard(channel_id)
+		logger.warning(
+			"[MTProto] worker=%s action=prepare stage=cache_invalidated channel=%s",
+			worker.index,
+			channel_id,
+		)
 
 	invite_url = await resolve_operational_invite_link(bot_client, channel_id)
 	if not invite_url:
+		worker.prepared_channels.discard(channel_id)
+		logger.warning(
+			"[MTProto] worker=%s action=prepare stage=invite_lookup result=failed channel=%s",
+			worker.index,
+			channel_id,
+		)
 		return False
 
 	try:
 		await worker.client.join_chat(invite_url)
+		logger.info(
+			"[MTProto] worker=%s action=prepare stage=joined channel=%s",
+			worker.index,
+			channel_id,
+		)
 	except FloodWait as flood_wait:
+		worker.prepared_channels.discard(channel_id)
 		await _mark_worker_unavailable(worker, int(flood_wait.value), "join_chat_floodwait")
 		return False
 	except Exception:
+		worker.prepared_channels.discard(channel_id)
 		await _mark_worker_unavailable(worker, 30, "join_failed")
+		logger.warning(
+			"[MTProto] worker=%s action=prepare stage=joined result=failed channel=%s",
+			worker.index,
+			channel_id,
+			exc_info=True,
+		)
 		return False
 
-	worker.prepared_channels.add(channel_id)
-
+	logger.info(
+		"[MTProto] worker=%s action=prepare stage=preflight channel=%s",
+		worker.index,
+		channel_id,
+	)
 	if not await _bot_has_promote_members(bot_client, channel_id):
+		worker.prepared_channels.discard(channel_id)
+		logger.warning(
+			"[MTProto] worker=%s action=prepare stage=preflight result=failed channel=%s",
+			worker.index,
+			channel_id,
+		)
 		return False
+	logger.info(
+		"[MTProto] worker=%s action=prepare stage=preflight result=passed channel=%s",
+		worker.index,
+		channel_id,
+	)
 
 	try:
+		logger.info(
+			"[MTProto] worker=%s action=prepare stage=promoting payload=%s channel=%s",
+			worker.index,
+			{"can_invite_users": True},
+			channel_id,
+		)
 		await bot_client.promote_chat_member(
 			channel_id,
 			worker.user_id,
 			privileges=ChatPrivileges(can_invite_users=True),
 		)
 		logger.info("[MTProto] worker=%s action=promote result=success channel=%s", worker.index, channel_id)
-		return True
 	except FloodWait as flood_wait:
+		worker.prepared_channels.discard(channel_id)
 		await _mark_worker_unavailable(worker, int(flood_wait.value), "promote_floodwait")
 		return False
 	except Exception:
+		worker.prepared_channels.discard(channel_id)
 		await _mark_worker_unavailable(worker, 60, "promote_failed")
 		logger.warning("[MTProto] worker=%s action=promote result=failed channel=%s", worker.index, channel_id, exc_info=True)
 		return False
+
+	if not await _verify_worker_admin(bot_client, worker, channel_id):
+		worker.prepared_channels.discard(channel_id)
+		logger.warning(
+			"[MTProto] worker=%s action=prepare stage=verified result=failed channel=%s",
+			worker.index,
+			channel_id,
+		)
+		return False
+
+	worker.prepared_channels.add(channel_id)
+	logger.info(
+		"[MTProto] worker=%s action=prepare stage=prepared channel=%s",
+		worker.index,
+		channel_id,
+	)
+	return True
 
 
 async def _cleanup_worker_channel(bot_client, worker: WorkerHandle, channel_id: int) -> None:
