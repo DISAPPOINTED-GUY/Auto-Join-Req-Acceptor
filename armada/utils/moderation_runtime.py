@@ -214,6 +214,7 @@ async def _verify_worker_admin(bot_client, worker: WorkerHandle, channel_id: int
 
 async def _log_bot_admin_state(bot_client, channel_id: int) -> object | None:
 	try:
+		chat = await bot_client.get_chat(int(channel_id))
 		bot_member = await bot_client.get_chat_member(int(channel_id), "self")
 	except Exception:
 		logger.warning(
@@ -223,6 +224,10 @@ async def _log_bot_admin_state(bot_client, channel_id: int) -> object | None:
 		)
 		return None
 
+	chat_type = str(getattr(getattr(chat, "type", None), "value", getattr(chat, "type", None)) or "").lower()
+	linked_chat = getattr(chat, "linked_chat", None)
+	linked_chat_id = getattr(chat, "linked_chat_id", None)
+	linked_chat_type = str(getattr(getattr(linked_chat, "type", None), "value", getattr(linked_chat, "type", None)) or "").lower() if linked_chat else None
 	status_value = getattr(bot_member, "status", None)
 	status = str(getattr(status_value, "value", status_value) or "").lower()
 	privileges = getattr(bot_member, "privileges", None)
@@ -245,8 +250,11 @@ async def _log_bot_admin_state(bot_client, channel_id: int) -> object | None:
 		"can_delete_stories": bool(getattr(privileges, "can_delete_stories", False)) if privileges else False,
 	}
 	logger.info(
-		"[MTProto] bot_admin_state channel=%s status=%s privileges=%s",
+		"[MTProto] bot_admin_state channel=%s chat_type=%s linked_chat_id=%s linked_chat_type=%s status=%s privileges=%s",
 		channel_id,
+		chat_type,
+		linked_chat_id,
+		linked_chat_type,
 		status,
 		privilege_snapshot,
 	)
@@ -905,6 +913,11 @@ async def _bot_has_promote_members(bot_client, channel_id: int) -> bool:
 
 
 async def _ensure_worker_access(bot_client, worker: WorkerHandle, channel_id: int) -> bool:
+	logger.info(
+		"[MTProto] worker=%s action=prepare target=channel_id channel=%s",
+		worker.index,
+		channel_id,
+	)
 	if await _verify_worker_admin(bot_client, worker, channel_id):
 		if channel_id not in worker.prepared_channels:
 			worker.prepared_channels.add(channel_id)
@@ -983,11 +996,12 @@ async def _ensure_worker_access(bot_client, worker: WorkerHandle, channel_id: in
 		worker.index,
 		channel_id,
 	)
+	# Log bot admin state and chat metadata
 	await _log_bot_admin_state(bot_client, channel_id)
 
 	try:
 		logger.info(
-			"[MTProto] worker=%s action=prepare stage=promoting worker_id=%s payload=%s channel=%s",
+			"[MTProto] worker=%s action=prepare stage=promoting worker_id=%s payload=%s target=channel_id channel=%s",
 			worker.index,
 			worker.user_id,
 			{"can_invite_users": True},
@@ -998,7 +1012,7 @@ async def _ensure_worker_access(bot_client, worker: WorkerHandle, channel_id: in
 			worker.user_id,
 			privileges=ChatPrivileges(can_invite_users=True),
 		)
-		logger.info("[MTProto] worker=%s action=promote result=success channel=%s", worker.index, channel_id)
+		logger.info("[MTProto] worker=%s action=promote result=success target=channel_id channel=%s", worker.index, channel_id)
 	except FloodWait as flood_wait:
 		worker.prepared_channels.discard(channel_id)
 		await _mark_worker_unavailable(worker, int(flood_wait.value), "promote_floodwait")
