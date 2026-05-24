@@ -950,7 +950,6 @@ def _build_personal_manage_keyboard(item: dict, page: int, category: str, empero
 def _render_personal_manage_text(item: dict) -> str:
 	return f"⚙️ Manage **{str(item.get('name') or 'Channel').strip() or 'Channel'}**"
 
-
 async def _sync_personal_channel_v2(client, user_id: int, item: dict) -> tuple[bool, str]:
 	channel_id = int(item.get("channel_id"))
 	channel_doc = await channels_collection.find_one({"channel_id": channel_id}, {"_id": 0})
@@ -987,6 +986,8 @@ async def _sync_personal_channel_v2(client, user_id: int, item: dict) -> tuple[b
 			result_state = await reconcile_channel(client, channel_doc)
 			if result_state == ACTIVE_STATE:
 				await set_status(int(user_id), channel_id, ACTIVE_STATE)
+				if underlying_state in {PHANTOM_STATE, GHOSTED_STATE}:
+					await restore_operational_truth(channel_id, reason="dashboard_reconcile_recovery")
 				return True, "✅ Channel Connected\n\nEverything is ready and working normally."
 		except Exception:
 			logger.warning("[DASHBOARD] channel=%s action=sync_reconcile result=failed", channel_id, exc_info=True)
@@ -1020,7 +1021,20 @@ async def _sync_personal_channels_v2(client, user_id: int) -> int:
 
 async def _show_personal_root_v2(client, target, user_id: int, *, emperor: bool) -> None:
 	items = await _personal_dashboard_items(user_id)
-	await target.reply(_render_personal_root_text(bool(items)), reply_markup=_build_personal_root_keyboard(emperor, bool(items)))
+	if not items:
+		await target.reply(
+			_render_personal_root_text(False),
+			reply_markup=InlineKeyboardMarkup(
+				[
+					[InlineKeyboardButton("🔄 Sync Channels", callback_data="dash:psyncall:1")],
+					*([[InlineKeyboardButton("🔙 Back", callback_data="dash:entry")]] if emperor else []),
+					[InlineKeyboardButton("❌ Close", callback_data="close")],
+				]
+			),
+		)
+		return
+
+	await target.reply(_render_personal_root_text(True), reply_markup=_build_personal_root_keyboard(emperor, True))
 
 
 async def _safe_edit_or_reply(callback_query, text: str, reply_markup=None):
@@ -1550,20 +1564,19 @@ async def dashboard_sync_callback(client, callback_query):
 
 	try:
 		result_state = await reconcile_channel(client, channel_doc)
+		if result_state == ACTIVE_STATE:
+			await restore_operational_truth(channel_id, reason="dashboard_reconcile_recovery")
+			success_text = "⚡ Synchronization restored successfully."
+			keyboard = InlineKeyboardMarkup(
+				[
+					[InlineKeyboardButton("🔙 Back", callback_data=f"dash:panel:recovering:{page}")],
+					[InlineKeyboardButton("❌ Close", callback_data="close")],
+				]
+			)
+			await _safe_edit(callback_query, success_text, reply_markup=keyboard)
+			await callback_query.answer("Synchronized")
+			return
 	except Exception:
-		logger.warning("[DASHBOARD] channel=%s action=sync result=failed", channel_id, exc_info=True)
-		result_state = PHANTOM_STATE
-
-	if result_state == ACTIVE_STATE:
-		success_text = "⚡ Synchronization restored successfully."
-		keyboard = InlineKeyboardMarkup(
-			[
-				[InlineKeyboardButton("🔙 Back", callback_data=f"dash:panel:recovering:{page}")],
-				[InlineKeyboardButton("❌ Close", callback_data="close")],
-			]
-		)
-		await _safe_edit(callback_query, success_text, reply_markup=keyboard)
-		await callback_query.answer("Synchronized")
-		return
+		logger.warning("[DASHBOARD] channel=%s action=sync_reconcile result=failed", channel_id, exc_info=True)
 
 	await _show_panel(callback_query, "recovering", page)
