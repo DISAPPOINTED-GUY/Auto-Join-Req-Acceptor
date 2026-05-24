@@ -700,7 +700,7 @@ async def _ensure_worker_access(bot_client, worker: WorkerHandle, channel_id: in
 			channel_id,
 		)
 
-	invite_url = await resolve_operational_invite_link(bot_client, channel_id)
+	invite_url = await resolve_operational_invite_link(bot_client, channel_id, force_refresh=True)
 	if not invite_url:
 		worker.prepared_channels.discard(channel_id)
 		logger.warning(
