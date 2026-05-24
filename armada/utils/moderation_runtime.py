@@ -16,7 +16,6 @@ from armada.database.pending_paused import remove_pending_user
 from armada.database.system import increment_total_accepted, increment_total_accepted_by
 from armada.database.active_users import increment_accept, increment_accept_by
 from armada.utils.channel_logger import check_and_log_milestone
-from armada.plugins.start import send_start_ui
 
 
 @dataclass
@@ -63,60 +62,6 @@ class OnboardingSnapshot:
 	invite_name: str | None = None
 
 
-@dataclass
-class OnboardingJob:
-	user_id: int
-	channel_id: int
-	channel_name: str
-	snapshot: OnboardingSnapshot
-	retries: int = 0
-	retry_at: float = 0.0
-
-
-@dataclass
-class ReplayThrottleState:
-	current_delay: float = 0.10
-	min_delay: float = 0.07
-	max_delay: float = 0.25
-	success_streak: int = 0
-	pressure_events: int = 0
-	floodwait_events: int = 0
-	processed: int = 0
-	started_at: float = field(default_factory=time.time)
-
-	def record_success(self) -> None:
-		self.processed += 1
-		self.success_streak += 1
-		if self.success_streak >= 4 and self.current_delay > self.min_delay:
-			self.current_delay = max(self.min_delay, self.current_delay - 0.01)
-			self.success_streak = 0
-
-	def record_pressure(self, *, floodwait_seconds: int | None = None) -> None:
-		self.processed += 1
-		self.success_streak = 0
-		self.pressure_events += 1
-		if floodwait_seconds is not None:
-			self.floodwait_events += 1
-			backoff = min(self.max_delay, max(self.current_delay * 1.6, float(floodwait_seconds) / 10.0))
-		else:
-			backoff = min(self.max_delay, max(self.current_delay * 1.25, self.current_delay + 0.03))
-		self.current_delay = max(self.current_delay, backoff)
-
-	def log_state(self, *, channel_id: int, total: int) -> None:
-		elapsed = max(time.time() - self.started_at, 0.001)
-		throughput = self.processed / elapsed
-		logger.info(
-			"[MTProto] channel=%s action=bulk_onboarding_pace processed=%s total=%s delay=%.3f throughput=%.2f pressure=%s floodwaits=%s",
-			channel_id,
-			self.processed,
-			total,
-			self.current_delay,
-			throughput,
-			self.pressure_events,
-			self.floodwait_events,
-		)
-
-
 _WORKER_LOCK = asyncio.Lock()
 _WORKER_POOL: list[WorkerHandle] = []
 _WORKERS_READY = False
@@ -130,14 +75,6 @@ _ACCEPT_SNAPSHOT_LOCK = asyncio.Lock()
 _ACCEPT_SNAPSHOT_CACHE: dict[tuple[int, int], tuple[float, list[OnboardingSnapshot]]] = {}
 _ACCEPT_SNAPSHOT_TTL = 180.0
 
-_ONBOARDING_LOCK = asyncio.Lock()
-_ONBOARDING_EVENT = asyncio.Event()
-_ONBOARDING_QUEUES: dict[int, deque[OnboardingJob]] = {}
-_ONBOARDING_ORDER: deque[int] = deque()
-_ONBOARDING_WORKERS: list[asyncio.Task] = []
-_BOT_USERNAME_CACHE: tuple[str | None, float] | None = None
-_CHANNEL_INVITE_READY_CACHE: dict[int, tuple[bool, float]] = {}
-_ONBOARDING_CONTEXT_TTL = 300.0
 
 
 def _split_worker_sessions(raw_sessions: str) -> list[str]:
@@ -499,26 +436,7 @@ async def _capture_onboarding_snapshot(bot_client, channel_id: int) -> list[Onbo
 	return snapshot
 
 
-async def _get_bot_username(bot_client) -> str | None:
-	try:
-		me = await bot_client.get_me()
-		username = getattr(me, "username", None)
-		return str(username).strip() if username else None
-	except Exception:
-		return None
-
-
-def _escape_markdown(text: str | None) -> str:
-	value = str(text or "").strip()
-	return (
-		value.replace("\\", "\\\\")
-		.replace("*", "\\*")
-		.replace("_", "\\_")
-		.replace("`", "\\`")
-		.replace("[", "\\[")
-	)
-
-
+# Onboarding replay message helpers removed — moderation no longer triggers onboarding DMs.
 
 
 def _worker_retry_seconds() -> int | None:
@@ -624,15 +542,10 @@ async def _ensure_worker_pool_started() -> None:
 
 async def bootstrap_moderation_runtime() -> None:
 	await _ensure_worker_pool_started()
-	await _ensure_onboarding_runtime_started()
 
 
 async def shutdown_moderation_runtime() -> None:
-	global _WORKERS_READY, _ONBOARDING_READY
-	for runner in _ONBOARDING_WORKERS:
-		runner.cancel()
-	_ONBOARDING_WORKERS.clear()
-	_ONBOARDING_READY = False
+	global _WORKERS_READY
 	async with _WORKER_LOCK:
 		for worker in _WORKER_POOL:
 			try:
@@ -658,17 +571,7 @@ async def _mark_worker_unavailable(worker: WorkerHandle, seconds: int, reason: s
 	logger.warning("[MTProto] worker=%s unavailable_until=%s reason=%s", worker.index, int(worker.unavailable_until), reason)
 
 
-async def _ensure_onboarding_runtime_started() -> None:
-	# Onboarding DM worker disabled — mark as ready but do not spawn DM workers.
-	global _ONBOARDING_READY
-	if _ONBOARDING_READY:
-		return
-	async with _ONBOARDING_LOCK:
-		_ONBOARDING_READY = True
-
-
-# `_enqueue_onboarding_jobs` removed: moderation snapshot approvals no longer enqueue onboarding jobs.
-
+# Onboarding replay worker/queue removed from moderation runtime — moderation no longer starts or manages an onboarding worker here.
 
 
 async def _fetch_pending_snapshot_with_failover(
@@ -973,7 +876,6 @@ async def _refresh_progress(task: ModerationTask) -> None:
 async def _run_moderation_task(bot_client, task: ModerationTask) -> None:
 	try:
 		await _ensure_worker_pool_started()
-		await _ensure_onboarding_runtime_started()
 		if task.mode == "acceptall":
 			snapshot, selected_worker, retry_after = await _fetch_pending_snapshot_with_failover(bot_client, task.channel_id)
 			if selected_worker is None:
@@ -1029,6 +931,7 @@ async def _run_moderation_task(bot_client, task: ModerationTask) -> None:
 			except Exception:
 				pass
 
+			# Moderation-triggered onboarding replay disabled: do not enqueue onboarding jobs here.
 
 			task.completed = True
 			await _edit_task_message(task, final=True)
@@ -1054,6 +957,7 @@ async def _run_moderation_task(bot_client, task: ModerationTask) -> None:
 			pending_users = pending_users[: int(task.requested)]
 		await _edit_task_message(task)
 		deferred_users: list[tuple[OnboardingSnapshot, int]] = []
+		accepted_snapshots: list[OnboardingSnapshot] = []
 
 		for user_snapshot in pending_users:
 			user_id = int(user_snapshot.user_id)
@@ -1069,7 +973,7 @@ async def _run_moderation_task(bot_client, task: ModerationTask) -> None:
 			success, used_worker, retry_after = await _approve_request_with_failover(bot_client, selected_worker, task.channel_id, int(user_id))
 			if success:
 				task.accepted += 1
-				# onboarding replay disabled: do not enqueue snapshot user IDs
+				accepted_snapshots.append(user_snapshot)
 				if used_worker:
 					selected_worker = used_worker
 					task.workers_used.add(used_worker.index)
@@ -1103,7 +1007,7 @@ async def _run_moderation_task(bot_client, task: ModerationTask) -> None:
 				success, used_worker, retry_after = await _approve_request_with_failover(bot_client, selected_worker, task.channel_id, int(user_id))
 				if success:
 					task.accepted += 1
-					# onboarding replay disabled: do not enqueue snapshot user IDs
+					accepted_snapshots.append(user_snapshot)
 					if used_worker:
 						selected_worker = used_worker
 						task.workers_used.add(used_worker.index)
@@ -1119,7 +1023,7 @@ async def _run_moderation_task(bot_client, task: ModerationTask) -> None:
 					task.failed += 1
 				await _refresh_progress(task)
 
-		# Onboarding replay intentionally disabled for moderation snapshot approvals
+		# Moderation-triggered onboarding replay disabled: accepted snapshots will not be enqueued here.
 
 		if task.cancelled:
 			await _edit_task_message(task)
@@ -1149,7 +1053,6 @@ async def start_moderation_task(
 	progress_message_id: int,
 ) -> ModerationTask:
 	await _ensure_worker_pool_started()
-	await _ensure_onboarding_runtime_started()
 	task = ModerationTask(
 		task_id=uuid.uuid4().hex[:12],
 		user_id=int(user_id),
