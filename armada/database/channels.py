@@ -353,7 +353,7 @@ async def claim_channel_milestone(channel_id: int, milestone: int) -> bool:
 
 
 async def cache_operational_invite_link(channel_id: int, invite_link: str) -> None:
-	"""Cache a request-enabled operational invite link for a channel.
+	"""Cache a reusable operational invite link for a channel.
 	
 	Only called after operational proof (join request approval).
 	Link is validated before use via get_operational_invite_link().
@@ -398,11 +398,10 @@ async def get_operational_invite_link(channel_id: int) -> str | None:
 
 
 async def resolve_operational_invite_link(client, channel_id: int) -> str | None:
-	"""Return a safe request-enabled operational invite link.
+	"""Return a safe reusable operational invite link.
 
 	Uses the cached operational invite when it is still fresh. If no valid cached
-	invite exists, attempts to create a fresh join-request invite and caches it.
-	Never falls back to unrestricted invites.
+	invite exists, attempts to create a fresh reusable invite and caches it.
 	"""
 	await _ensure_indexes()
 	cached_invite = await get_operational_invite_link(channel_id)
@@ -410,8 +409,8 @@ async def resolve_operational_invite_link(client, channel_id: int) -> str | None
 		return cached_invite
 
 	try:
-		invite = await client.create_chat_invite_link(int(channel_id), creates_join_request=True)
-		if invite and getattr(invite, "creates_join_request", False):
+		invite = await client.create_chat_invite_link(int(channel_id), creates_join_request=False)
+		if invite and not getattr(invite, "creates_join_request", False):
 			invite_url = getattr(invite, "invite_link", None)
 			if invite_url:
 				await cache_operational_invite_link(int(channel_id), str(invite_url))
