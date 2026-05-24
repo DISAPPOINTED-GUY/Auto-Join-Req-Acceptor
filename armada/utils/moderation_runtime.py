@@ -2,9 +2,11 @@ import asyncio
 import os
 import time
 import uuid
+from contextlib import contextmanager
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from contextvars import ContextVar
 
 from pyrogram import Client
 from pyrogram.errors import ChatAdminRequired, FloodWait, UserAlreadyParticipant, UserNotParticipant
@@ -74,6 +76,17 @@ _TASKS: dict[str, ModerationTask] = {}
 _ACCEPT_SNAPSHOT_LOCK = asyncio.Lock()
 _ACCEPT_SNAPSHOT_CACHE: dict[tuple[int, int], tuple[float, list[OnboardingSnapshot]]] = {}
 _ACCEPT_SNAPSHOT_TTL = 180.0
+
+_MODERATION_WORKER_ACCESS_SOURCE: ContextVar[str | None] = ContextVar("moderation_worker_access_source", default=None)
+
+
+@contextmanager
+def moderation_worker_access_scope(source: str):
+	token = _MODERATION_WORKER_ACCESS_SOURCE.set(str(source))
+	try:
+		yield
+	finally:
+		_MODERATION_WORKER_ACCESS_SOURCE.reset(token)
 
 
 
@@ -606,7 +619,8 @@ async def _fetch_pending_snapshot_with_failover(
 
 
 async def prepare_accept_snapshot(bot_client, *, user_id: int, channel_id: int) -> tuple[int, int | None]:
-	snapshot, worker, retry_after = await _fetch_pending_snapshot_with_failover(bot_client, int(channel_id))
+	with moderation_worker_access_scope("accept_precheck"):
+		snapshot, worker, retry_after = await _fetch_pending_snapshot_with_failover(bot_client, int(channel_id))
 	if worker is None:
 		if retry_after is not None and retry_after > 0:
 			return 0, retry_after
@@ -653,6 +667,16 @@ async def _bot_has_promote_members(bot_client, channel_id: int) -> bool:
 
 
 async def _ensure_worker_access(bot_client, worker: WorkerHandle, channel_id: int) -> bool:
+	source = _MODERATION_WORKER_ACCESS_SOURCE.get()
+	if not source:
+		logger.info(
+			"[MTProto] worker_access skipped reason=no_active_moderation_task channel=%s caller_context=%s worker=%s",
+			channel_id,
+			"unknown",
+			worker.index,
+		)
+		return False
+
 	logger.info(
 		"[MTProto] worker=%s action=prepare target=channel_id channel=%s",
 		worker.index,
@@ -874,6 +898,7 @@ async def _refresh_progress(task: ModerationTask) -> None:
 
 
 async def _run_moderation_task(bot_client, task: ModerationTask) -> None:
+	token = _MODERATION_WORKER_ACCESS_SOURCE.set(f"{task.mode}_task")
 	try:
 		await _ensure_worker_pool_started()
 		if task.mode == "acceptall":
@@ -930,8 +955,6 @@ async def _run_moderation_task(bot_client, task: ModerationTask) -> None:
 					await remove_pending_user(task.channel_id, int(item.user_id))
 			except Exception:
 				pass
-
-			# Moderation-triggered onboarding replay disabled: do not enqueue onboarding jobs here.
 
 			task.completed = True
 			await _edit_task_message(task, final=True)
@@ -1023,14 +1046,13 @@ async def _run_moderation_task(bot_client, task: ModerationTask) -> None:
 					task.failed += 1
 				await _refresh_progress(task)
 
-		# Moderation-triggered onboarding replay disabled: accepted snapshots will not be enqueued here.
-
-		if task.cancelled:
-			await _edit_task_message(task)
-		else:
-			task.completed = True
-			await _edit_task_message(task, final=True)
+			if task.cancelled:
+				await _edit_task_message(task)
+			else:
+				task.completed = True
+				await _edit_task_message(task, final=True)
 	finally:
+		_MODERATION_WORKER_ACCESS_SOURCE.reset(token)
 		for worker in _WORKER_POOL:
 			try:
 				await _cleanup_worker_channel(bot_client, worker, task.channel_id)
