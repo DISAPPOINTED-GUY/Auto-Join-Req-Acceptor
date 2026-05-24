@@ -39,6 +39,7 @@ class _SyncPromptReplyMarkup:
 			text="📢 Select Channel",
 			button_id=self.request_id,
 			peer_type=raw.types.RequestPeerTypeBroadcast(
+				user_admin_rights=raw.types.ChatAdminRights(invite_users=True),
 			),
 		)
 		return raw.types.ReplyKeyboardMarkup(
@@ -1566,7 +1567,12 @@ async def dashboard_sync_requested_peer_update(client, update, users, chats):
 		success, reply_text, item = False, "❌ Unable to Connect Channel\n\nPlease make sure:\n• the bot is added\n• admin permissions are enabled\n• join request access is allowed", None
 
 	if success and item:
-		await status_message.edit_text(
+		try:
+			await status_message.delete()
+		except Exception:
+			pass
+		await client.send_message(
+			int(user_id),
 			reply_text,
 			reply_markup=InlineKeyboardMarkup(
 				[
@@ -1577,7 +1583,12 @@ async def dashboard_sync_requested_peer_update(client, update, users, chats):
 		)
 		return
 
-	await status_message.edit_text(
+	try:
+		await status_message.delete()
+	except Exception:
+		pass
+	await client.send_message(
+		int(user_id),
 		reply_text or "❌ Unable to Connect Channel\n\nPlease make sure:\n• the bot is added\n• admin permissions are enabled\n• join request access is allowed",
 		reply_markup=InlineKeyboardMarkup(
 			[
