@@ -39,7 +39,6 @@ class _SyncPromptReplyMarkup:
 			text="📢 Select Channel",
 			button_id=self.request_id,
 			peer_type=raw.types.RequestPeerTypeBroadcast(
-				bot_admin_rights=raw.types.ChatAdminRights(invite_users=True),
 			),
 		)
 		return raw.types.ReplyKeyboardMarkup(
