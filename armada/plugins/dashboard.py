@@ -28,6 +28,27 @@ _SYNC_PICKER_CONTEXT: dict[int, tuple[int, float]] = {}
 _SYNC_PICKER_TTL = 600.0
 
 
+class _SyncPromptReplyMarkup:
+	def __init__(self, request_id: int):
+		self.request_id = int(request_id)
+
+	async def write(self, client):
+		from pyrogram import raw
+
+		request_peer = raw.types.KeyboardButtonRequestPeer(
+			text="📢 Select Channel",
+			button_id=self.request_id,
+			peer_type=raw.types.RequestPeerTypeBroadcast(
+				bot_admin_rights=raw.types.ChatAdminRights(invite_users=True),
+			),
+		)
+		return raw.types.ReplyKeyboardMarkup(
+			rows=[raw.types.KeyboardButtonRow(buttons=[request_peer])],
+			resize=True,
+			single_use=True,
+		)
+
+
 def _normalize_state(raw) -> str:
 	state = str(raw or ACTIVE_STATE).lower()
 	return state if state in _VALID_STATES else ACTIVE_STATE
@@ -273,20 +294,7 @@ def _build_channel_recovery_menu_keyboard() -> InlineKeyboardMarkup:
 
 def _build_sync_prompt_keyboard(request_id: int):
 	try:
-		from pyrogram.raw.types import ChatAdminRights, KeyboardButtonRequestPeer, KeyboardButtonRow, ReplyKeyboardMarkup, RequestPeerTypeBroadcast
-
-		request_peer = KeyboardButtonRequestPeer(
-			text="📢 Select Channel",
-			button_id=int(request_id),
-			peer_type=RequestPeerTypeBroadcast(
-				bot_admin_rights=ChatAdminRights(invite_users=True),
-			),
-		)
-		return ReplyKeyboardMarkup(
-			rows=[KeyboardButtonRow(buttons=[request_peer])],
-			resize=True,
-			single_use=True,
-		)
+		return _SyncPromptReplyMarkup(int(request_id))
 	except Exception:
 		return None
 
