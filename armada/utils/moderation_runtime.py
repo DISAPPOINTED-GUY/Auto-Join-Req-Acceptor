@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 from pyrogram import Client
-from pyrogram.errors import FloodWait
+from pyrogram.errors import FloodWait, UserAlreadyParticipant, UserNotParticipant
 from pyrogram.types import ChatPrivileges, InlineKeyboardButton, InlineKeyboardMarkup
 
 from armada.__init__ import API_HASH, API_ID, active_users_collection, bot, logger, users_collection
@@ -208,6 +208,87 @@ async def _verify_worker_admin(bot_client, worker: WorkerHandle, channel_id: int
 		status,
 		privilege_snapshot,
 		{"can_invite_users": True},
+	)
+	return False
+
+
+async def _wait_for_worker_membership(
+	bot_client,
+	worker: WorkerHandle,
+	channel_id: int,
+	*,
+	timeout: float = 10.0,
+	poll_interval: float = 0.75,
+) -> bool:
+	start_at = time.time()
+	deadline = start_at + max(0.1, float(timeout))
+	attempt = 0
+	logger.info(
+		"[MTProto] worker=%s action=membership_wait started channel=%s timeout=%.2f poll_interval=%.2f",
+		worker.index,
+		channel_id,
+		timeout,
+		poll_interval,
+	)
+
+	while time.time() <= deadline:
+		attempt += 1
+		try:
+			await bot_client.get_chat_member(int(channel_id), int(worker.user_id))
+			elapsed = time.time() - start_at
+			logger.info(
+				"[MTProto] worker=%s action=membership_wait success channel=%s attempts=%s elapsed=%.2f",
+				worker.index,
+				channel_id,
+				attempt,
+				elapsed,
+			)
+			return True
+		except UserNotParticipant:
+			elapsed = time.time() - start_at
+			logger.info(
+				"[MTProto] worker=%s action=membership_wait retry channel=%s attempt=%s elapsed=%.2f",
+				worker.index,
+				channel_id,
+				attempt,
+				elapsed,
+			)
+			remaining = deadline - time.time()
+			if remaining <= 0:
+				break
+			await asyncio.sleep(min(float(poll_interval), max(0.0, remaining)))
+		except UserAlreadyParticipant:
+			elapsed = time.time() - start_at
+			logger.info(
+				"[MTProto] worker=%s action=membership_wait success channel=%s attempts=%s elapsed=%.2f",
+				worker.index,
+				channel_id,
+				attempt,
+				elapsed,
+			)
+			return True
+		except Exception:
+			elapsed = time.time() - start_at
+			logger.warning(
+				"[MTProto] worker=%s action=membership_wait retry channel=%s attempt=%s elapsed=%.2f",
+				worker.index,
+				channel_id,
+				attempt,
+				elapsed,
+				exc_info=True,
+			)
+			remaining = deadline - time.time()
+			if remaining <= 0:
+				break
+			await asyncio.sleep(min(float(poll_interval), max(0.0, remaining)))
+
+	elapsed = time.time() - start_at
+	logger.warning(
+		"[MTProto] worker=%s action=membership_wait timeout channel=%s attempts=%s elapsed=%.2f",
+		worker.index,
+		channel_id,
+		attempt,
+		elapsed,
 	)
 	return False
 
@@ -808,6 +889,12 @@ async def _ensure_worker_access(bot_client, worker: WorkerHandle, channel_id: in
 			worker.index,
 			channel_id,
 		)
+	except UserAlreadyParticipant:
+		logger.info(
+			"[MTProto] worker=%s action=prepare stage=joined result=already_participant channel=%s",
+			worker.index,
+			channel_id,
+		)
 	except FloodWait as flood_wait:
 		worker.prepared_channels.discard(channel_id)
 		await _mark_worker_unavailable(worker, int(flood_wait.value), "join_chat_floodwait")
@@ -821,6 +908,10 @@ async def _ensure_worker_access(bot_client, worker: WorkerHandle, channel_id: in
 			channel_id,
 			exc_info=True,
 		)
+		return False
+
+	if not await _wait_for_worker_membership(bot_client, worker, channel_id):
+		worker.prepared_channels.discard(channel_id)
 		return False
 
 	logger.info(
