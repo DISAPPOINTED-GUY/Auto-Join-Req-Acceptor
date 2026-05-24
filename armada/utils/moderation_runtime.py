@@ -1046,11 +1046,11 @@ async def _run_moderation_task(bot_client, task: ModerationTask) -> None:
 					task.failed += 1
 				await _refresh_progress(task)
 
-			if task.cancelled:
-				await _edit_task_message(task)
-			else:
-				task.completed = True
-				await _edit_task_message(task, final=True)
+		if task.cancelled:
+			await _edit_task_message(task)
+		else:
+			task.completed = True
+			await _edit_task_message(task, final=True)
 	finally:
 		_MODERATION_WORKER_ACCESS_SOURCE.reset(token)
 		for worker in _WORKER_POOL:
