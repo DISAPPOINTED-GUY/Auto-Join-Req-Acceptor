@@ -1,12 +1,14 @@
 import random
+import secrets
+import time
 from datetime import datetime, timezone
 from math import ceil
 
 from pyrogram.errors import MessageNotModified
 
 from armada.__init__ import InlineKeyboardButton, InlineKeyboardMarkup, bot, channels_collection, filters, logger
-from armada.database.active_users import increment_accept, set_status
-from armada.database.channels import get_operational_invite_link, increment_channel_accept_count
+from armada.database.active_users import add_channel, increment_accept, set_status
+from armada.database.channels import ensure_channel_record, get_channel, get_operational_invite_link, increment_channel_accept_count
 from armada.database.pending_paused import get_pending_users, remove_pending_user
 from armada.database.user_channels import get_user_channels
 from armada.database.system import get_stats
@@ -21,6 +23,8 @@ from armada.database.system import increment_total_accepted
 _PAGE_SIZE = 5
 _VALID_STATES = {ACTIVE_STATE, PHANTOM_STATE, GHOSTED_STATE}
 _STATUS_ORDER = {ACTIVE_STATE: 0, "paused": 1, PHANTOM_STATE: 2, GHOSTED_STATE: 3}
+_SYNC_PICKER_CONTEXT: dict[int, tuple[int, float]] = {}
+_SYNC_PICKER_TTL = 600.0
 
 
 def _normalize_state(raw) -> str:
@@ -77,10 +81,10 @@ def _format_relative_time(value) -> str:
 def _build_main_keyboard() -> InlineKeyboardMarkup:
 	return InlineKeyboardMarkup(
 		[
-			[InlineKeyboardButton("🟢 Active", callback_data="dash:panel:active:1")],
-			[InlineKeyboardButton("🟣 Recovering", callback_data="dash:panel:recovering:1")],
-			[InlineKeyboardButton("💀 Ghosted", callback_data="dash:panel:ghosted:1")],
-			[InlineKeyboardButton("❌ Close", callback_data="close")],
+			[InlineKeyboardButton("🟢 Active / 🟡 Paused", callback_data="dash:panel:active:1")],
+			[InlineKeyboardButton("⚠️ Recovering / 🔴 Dead", callback_data="dash:panel:recovering:1")],
+			[InlineKeyboardButton("➕ Sync / Add Channel", callback_data="dash:sync:add")],
+			[InlineKeyboardButton("🔙 Back", callback_data="close")],
 		]
 	)
 
@@ -95,7 +99,7 @@ def _build_panel_nav_keyboard(panel: str, page: int, total_pages: int, *, includ
 	if nav:
 		buttons.append(nav)
 	if include_main:
-		buttons.append([InlineKeyboardButton("🔙 Back", callback_data="dash:main")])
+		buttons.append([InlineKeyboardButton("🔙 Back", callback_data="dash:entry")])
 	return InlineKeyboardMarkup(buttons)
 
 
@@ -104,13 +108,21 @@ def _build_recovering_keyboard(items: list[dict], page: int, total_pages: int) -
 
 
 def _build_dashboard_entry_keyboard() -> InlineKeyboardMarkup:
+	return _build_main_keyboard()
+
+
+def _build_emperor_dashboard_keyboard() -> InlineKeyboardMarkup:
 	return InlineKeyboardMarkup(
 		[
-			[InlineKeyboardButton("🌐 Bot Dashboard", callback_data="dash:main")],
-			[InlineKeyboardButton("👤 Personal Dashboard", callback_data="dash:personal:1")],
-			[InlineKeyboardButton("❌ Close", callback_data="close")],
+			[InlineKeyboardButton("🤖 Bot Dashboard", callback_data="dash:bot")],
+			[InlineKeyboardButton("👤 Personal Dashboard", callback_data="dash:personal:root")],
+			[InlineKeyboardButton("🔙 Back", callback_data="close")],
 		]
 	)
+
+
+def _emperor_dashboard_text() -> str:
+	return "⚡ Dashboard\n\nChoose a dashboard to open."
 
 
 def _build_personal_nav_keyboard(page: int, total_pages: int) -> InlineKeyboardMarkup:
@@ -122,7 +134,6 @@ def _build_personal_nav_keyboard(page: int, total_pages: int) -> InlineKeyboardM
 		nav.append(InlineKeyboardButton("➡️", callback_data=f"dash:personal:{page + 1}"))
 	if nav:
 		buttons.append(nav)
-	buttons.append([InlineKeyboardButton("🔄 Sync Channels", callback_data="dash:psyncall:1")])
 	buttons.append([InlineKeyboardButton("🔙 Back", callback_data="dash:entry")])
 	return InlineKeyboardMarkup(buttons)
 
@@ -149,11 +160,11 @@ def _personal_status_text(state: str, pending_count: int) -> list[str]:
 	if state == ACTIVE_STATE:
 		return []
 	if state == "paused":
-		return ["⚠️ Pending approvals paused", f"📩 Queue preserved ({pending_count:,})"] if pending_count else ["⚠️ Pending approvals paused", "📩 Queue preserved"]
+		return ["Join requests are temporarily paused while keeping the pending queue preserved."]
 	if state == PHANTOM_STATE:
-		return ["⚠️ Recovering operational access"]
+		return ["Channels that may work again after syncing."]
 	if state == GHOSTED_STATE:
-		return ["💀 Last operational access was lost", "🕒 Sync needed"]
+		return ["Channels where the bot can no longer access the channel."]
 	return []
 
 
@@ -168,6 +179,123 @@ def _personal_heading(state: str) -> str:
 	if state == GHOSTED_STATE:
 		return "GHOSTED"
 	return "ACTIVE"
+
+
+def _root_dashboard_text(has_channels: bool) -> str:
+	if not has_channels:
+		return (
+			"⚡ No Channels Found\n\n"
+			"Please add the bot to your channel first.\n\n"
+			"If the bot is already added,\n"
+			"use:\n"
+			"🔄 Sync Channel\n"
+			"to connect it."
+		)
+	return "⚡ Dashboard\n\nManage your channels and auto join requests from here."
+
+
+def _build_root_keyboard() -> InlineKeyboardMarkup:
+	return InlineKeyboardMarkup(
+		[
+			[InlineKeyboardButton("🟢 Active / 🟡 Paused", callback_data="dash:panel:active:1")],
+			[InlineKeyboardButton("⚠️ Recovering / 🔴 Dead", callback_data="dash:panel:recovering:1")],
+			[InlineKeyboardButton("➕ Sync / Add Channel", callback_data="dash:sync:add")],
+			[InlineKeyboardButton("🔙 Back", callback_data="close")],
+		]
+	)
+
+
+def _channel_status_menu_text() -> str:
+	return (
+		"⚡ Channel Status\n\n"
+		"🟢 Active\n"
+		"Auto join requests are currently running normally.\n\n"
+		"🟡 Paused\n"
+		"Join requests are temporarily paused while keeping the pending queue preserved."
+	)
+
+
+def _channel_recovery_menu_text() -> str:
+	return (
+		"⚡ Channel Recovery\n\n"
+		"⚠️ Recovering\n"
+		"Channels that may work again after syncing.\n\n"
+		"🔴 Dead\n"
+		"Channels where the bot can no longer access the channel."
+	)
+
+
+def _build_channel_status_menu_keyboard() -> InlineKeyboardMarkup:
+	return InlineKeyboardMarkup(
+		[
+			[InlineKeyboardButton("🟢 Active", callback_data="dash:cat:active:1")],
+			[InlineKeyboardButton("🟡 Paused", callback_data="dash:cat:paused:1")],
+			[InlineKeyboardButton("🔙 Back", callback_data="dash:entry")],
+		]
+	)
+
+
+def _build_channel_recovery_menu_keyboard() -> InlineKeyboardMarkup:
+	return InlineKeyboardMarkup(
+		[
+			[InlineKeyboardButton("⚠️ Recovering", callback_data="dash:cat:phantom:1")],
+			[InlineKeyboardButton("🔴 Dead", callback_data="dash:cat:ghosted:1")],
+			[InlineKeyboardButton("🔙 Back", callback_data="dash:entry")],
+		]
+	)
+
+
+def _build_sync_prompt_keyboard(request_id: int):
+	try:
+		from pyrogram.types import ChatPrivileges, KeyboardButton, KeyboardButtonRequestChat, ReplyKeyboardMarkup
+
+		try:
+			request_chat = KeyboardButtonRequestChat(
+				request_id=int(request_id),
+				chat_is_channel=True,
+				bot_is_member=True,
+				bot_administrator_rights=ChatPrivileges(can_invite_users=True),
+			)
+		except TypeError:
+			request_chat = KeyboardButtonRequestChat(
+				request_id=int(request_id),
+				chat_is_channel=True,
+				bot_is_member=True,
+			)
+		return ReplyKeyboardMarkup(
+			[
+				[KeyboardButton("🔄 Sync Channel", request_chat=request_chat)],
+				[KeyboardButton("🔙 Back")],
+			],
+			resize_keyboard=True,
+			one_time_keyboard=True,
+		)
+	except Exception:
+		return None
+
+
+def _register_sync_picker(user_id: int) -> int:
+	request_id = secrets.randbelow(2_147_483_647) + 1
+	_SYNC_PICKER_CONTEXT[int(user_id)] = (request_id, time.time() + _SYNC_PICKER_TTL)
+	return request_id
+
+
+def _consume_sync_picker(user_id: int, request_id: int) -> bool:
+	record = _SYNC_PICKER_CONTEXT.get(int(user_id))
+	if not record:
+		return False
+	active_request_id, expires_at = record
+	if expires_at < time.time():
+		_SYNC_PICKER_CONTEXT.pop(int(user_id), None)
+		return False
+	if int(active_request_id) != int(request_id):
+		return False
+	_SYNC_PICKER_CONTEXT.pop(int(user_id), None)
+	return True
+
+
+def _clear_sync_picker(user_id: int) -> None:
+	_SYNC_PICKER_CONTEXT.pop(int(user_id), None)
 
 
 async def _build_personal_channels(user_id: int) -> list[dict]:
@@ -691,26 +819,18 @@ def _personal_items_for_category(items: list[dict], category: str) -> list[dict]
 
 def _build_personal_root_keyboard(emperor: bool, has_channels: bool) -> InlineKeyboardMarkup:
 	buttons = [
-		[InlineKeyboardButton("🟢 Active", callback_data="dash:cat:active:1")],
-		[InlineKeyboardButton("🟡 Paused", callback_data="dash:cat:paused:1")],
-		[InlineKeyboardButton("🟣 Recovering", callback_data="dash:cat:phantom:1")],
-		[InlineKeyboardButton("💀 Ghosted", callback_data="dash:cat:ghosted:1")],
+		[InlineKeyboardButton("🟢 Active / 🟡 Paused", callback_data="dash:panel:active:1")],
+		[InlineKeyboardButton("⚠️ Recovering / 🔴 Dead", callback_data="dash:panel:recovering:1")],
+		[InlineKeyboardButton("➕ Sync / Add Channel", callback_data="dash:sync:add")],
+		[InlineKeyboardButton("🔙 Back", callback_data="close")],
 	]
-	if not has_channels:
-		buttons.append([InlineKeyboardButton("🔄 Sync Channels", callback_data="dash:syncall:1")])
-	if emperor:
-		buttons.append([InlineKeyboardButton("🔙 Back", callback_data="dash:entry")])
-	buttons.append([InlineKeyboardButton("❌ Close", callback_data="close")])
 	return InlineKeyboardMarkup(buttons)
 
 
 def _render_personal_root_text(has_channels: bool) -> str:
 	if not has_channels:
-		return (
-			"⚡ No operational channels detected.\n\n"
-			"If you've already added the bot, synchronization may still be in progress."
-		)
-	return "⚡ **Personal Dashboard**\n\nChoose a category."
+		return _root_dashboard_text(False)
+	return _root_dashboard_text(True)
 
 
 def _build_personal_list_keyboard(category: str, page_items: list[dict], page: int, total_pages: int, emperor: bool) -> InlineKeyboardMarkup:
@@ -732,7 +852,8 @@ def _build_personal_list_keyboard(category: str, page_items: list[dict], page: i
 		buttons.append(nav)
 	if emperor:
 		buttons.append([InlineKeyboardButton("🔙 Back", callback_data="dash:personal:root")])
-	buttons.append([InlineKeyboardButton("❌ Close", callback_data="close")])
+	else:
+		buttons.append([InlineKeyboardButton("🔙 Back", callback_data="dash:entry")])
 	return InlineKeyboardMarkup(buttons)
 
 
@@ -740,25 +861,25 @@ def _render_personal_list_text(category: str, page_items: list[dict], page: int,
 	category_title = _personal_category_title(category)
 	category_icon = _personal_category_icon(category)
 	if not page_items:
-		return f"{category_icon} **{category_title}**\n\nNo channels found in this category."
-
-	lines = [f"{category_icon} **{category_title} • Page {page}/{total_pages}**", ""]
-	for offset, item in enumerate(page_items, start=start_index):
 		if str(category).lower() == ACTIVE_STATE:
-			lines.append(f"{_personal_rank_label(offset)} {item.get('name')} • {int(item.get('accepted_count') or 0):,}")
-		elif str(category).lower() == "paused":
-			lines.append(f"{offset}. {item.get('name')}")
-		else:
-			lines.append(f"{offset}. {item.get('name')}")
-	lines.append("")
-	return "\n".join(lines).rstrip()
+			return "🟢 Active Channels\n\nThese channels are currently handling join requests normally."
+		if str(category).lower() == "paused":
+			return "🟡 Paused Channels\n\nThese channels are temporarily paused while keeping the pending queue preserved."
+		if str(category).lower() == PHANTOM_STATE:
+			return "⚠️ Recovering Channels\n\nThese channels need to be checked again before they can return to normal status."
+		return "🔴 Dead Channels\n\nThese channels need to be reconnected before they can return to normal status."
+
+	if str(category).lower() == ACTIVE_STATE:
+		return "🟢 Active Channels\n\nThese channels are currently handling join requests normally."
+	if str(category).lower() == "paused":
+		return "🟡 Paused Channels\n\nThese channels are temporarily paused while keeping the pending queue preserved."
+	if str(category).lower() == PHANTOM_STATE:
+		return "⚠️ Recovering Channels\n\nThese channels need to be checked again before they can return to normal status."
+	return "🔴 Dead Channels\n\nThese channels need to be reconnected before they can return to normal status."
 
 
 def _build_personal_detail_keyboard(item: dict, page: int, category: str, emperor: bool) -> InlineKeyboardMarkup:
 	buttons = []
-	invite_url = str(item.get("invite_url") or "").strip()
-	if invite_url:
-		buttons.append([InlineKeyboardButton(f"📢 {item.get('name') or 'Channel'}", url=invite_url)])
 
 	state = str(item.get("state") or ACTIVE_STATE).lower()
 	channel_id = int(item.get("channel_id"))
@@ -768,7 +889,6 @@ def _build_personal_detail_keyboard(item: dict, page: int, category: str, empero
 		buttons.append([InlineKeyboardButton("⚙️ Manage", callback_data=f"dash:manage:{channel_id}:{category}:{page}")])
 
 	buttons.append([InlineKeyboardButton("🔙 Back", callback_data=f"dash:cat:{category}:{page}")])
-	buttons.append([InlineKeyboardButton("❌ Close", callback_data="close")])
 	return InlineKeyboardMarkup(buttons)
 
 
@@ -776,27 +896,18 @@ def _render_personal_detail_text(item: dict) -> str:
 	state = str(item.get("state") or ACTIVE_STATE).lower()
 	name = str(item.get("name") or "Channel").strip() or "Channel"
 	if state == ACTIVE_STATE:
-		return (
-			f"🟢 **{name}**\n\n"
-			f"⚡ Accepted: {int(item.get('accepted_count') or 0):,}\n"
-			f"🕒 Last Active: {_format_relative_time(item.get('last_active'))}"
-		)
+		return f"📢 {name}\n\nManage your channel settings and join request controls."
 	if state == "paused":
-		pending_count = int(item.get("pending_count") or 0)
-		return (
-			f"🟡 **{name}**\n\n"
-			"⚠️ Pending approvals paused\n"
-			f"📩 Queue preserved{f' ({pending_count:,})' if pending_count else ''}"
-		)
+		return f"📢 {name}\n\nManage your channel settings and join request controls."
 	if state == PHANTOM_STATE:
 		return (
-			f"🟣 **{name}**\n\n"
-			"⚠️ Recovering operational access\n"
-			f"🕒 Last Operational: {_format_relative_time(item.get('last_active'))}"
+			f"⚠️ {name}\n\n"
+			"This channel may still be recoverable.\n\n"
+			"Try syncing the channel to check if the bot still has access and permissions."
 		)
 	return (
-		f"💀 **{name}**\n\n"
-		"🕒 Last Operational: {_format_relative_time(item.get('last_active'))}"
+		f"🔴 {name}\n\n"
+		"The bot could not fully access this channel."
 	)
 
 
@@ -808,7 +919,6 @@ def _build_personal_manage_keyboard(item: dict, page: int, category: str, empero
 		[InlineKeyboardButton("⏸ Pause", callback_data=f"pause:{channel_id}")],
 		[InlineKeyboardButton("▶ Resume", callback_data=f"resume:{channel_id}")],
 		[InlineKeyboardButton("🔙 Back", callback_data=f"dash:item:{category}:{channel_id}:{page}")],
-		[InlineKeyboardButton("❌ Close", callback_data="close")],
 	]
 	return InlineKeyboardMarkup(buttons)
 
@@ -821,7 +931,7 @@ async def _sync_personal_channel_v2(client, user_id: int, item: dict) -> tuple[b
 	channel_id = int(item.get("channel_id"))
 	channel_doc = await channels_collection.find_one({"channel_id": channel_id}, {"_id": 0})
 	if not channel_doc:
-		return False, "Channel not found"
+		return False, "❌ Unable to Sync Channel\n\nThe bot is either:\n• missing permissions\n• not added correctly\n• unable to access join requests"
 
 	allowed, reason = await can_control_channel(int(user_id), channel_id)
 	if not allowed:
@@ -842,10 +952,10 @@ async def _sync_personal_channel_v2(client, user_id: int, item: dict) -> tuple[b
 			await set_status(int(user_id), channel_id, ACTIVE_STATE)
 			if underlying_state in {PHANTOM_STATE, GHOSTED_STATE}:
 				await restore_operational_truth(channel_id, reason="dashboard_sync_proof")
-			return True, "⚡ Channel synchronized successfully."
+			return True, "✅ Channel Connected\n\nEverything is ready and working normally."
 		except Exception:
 			logger.warning("[DASHBOARD] channel=%s action=sync_pending result=failed", channel_id, exc_info=True)
-			return False, "⚠️ Waiting for a new join request to verify operational access."
+			return False, "❌ Sync Failed\n\nThe bot could not fully access this channel.\n\nPlease:\n• check bot permissions\n• make sure the bot is still added\n• re-add the bot if needed"
 
 	lifecycle_state = str(((channel_doc or {}).get("lifecycle") or {}).get("state") or "").lower()
 	if lifecycle_state in {PHANTOM_STATE, GHOSTED_STATE}:
@@ -853,18 +963,18 @@ async def _sync_personal_channel_v2(client, user_id: int, item: dict) -> tuple[b
 			result_state = await reconcile_channel(client, channel_doc)
 			if result_state == ACTIVE_STATE:
 				await set_status(int(user_id), channel_id, ACTIVE_STATE)
-				return True, "⚡ Channel synchronized successfully."
+				return True, "✅ Channel Connected\n\nEverything is ready and working normally."
 		except Exception:
 			logger.warning("[DASHBOARD] channel=%s action=sync_reconcile result=failed", channel_id, exc_info=True)
-		return False, "⚠️ Waiting for a new join request to verify operational access."
+		return False, "❌ Sync Failed\n\nThe bot could not fully access this channel.\n\nPlease:\n• check bot permissions\n• make sure the bot is still added\n• re-add the bot if needed"
 
 	try:
 		result_state = await reconcile_channel(client, channel_doc)
 		if result_state == ACTIVE_STATE:
-			return True, "⚡ Channel synchronized successfully."
+			return True, "✅ Channel Connected\n\nEverything is ready and working normally."
 	except Exception:
 		logger.warning("[DASHBOARD] channel=%s action=sync_probe result=failed", channel_id, exc_info=True)
-	return False, "⚠️ Waiting for a new join request to verify operational access."
+	return False, "❌ Sync Failed\n\nThe bot could not fully access this channel.\n\nPlease:\n• check bot permissions\n• make sure the bot is still added\n• re-add the bot if needed"
 
 
 async def _sync_personal_channels_v2(client, user_id: int) -> int:
@@ -886,20 +996,7 @@ async def _sync_personal_channels_v2(client, user_id: int) -> int:
 
 async def _show_personal_root_v2(client, target, user_id: int, *, emperor: bool) -> None:
 	items = await _personal_dashboard_items(user_id)
-	if not items:
-		await target.reply(
-			_render_personal_root_text(False),
-			reply_markup=InlineKeyboardMarkup(
-				[
-					[InlineKeyboardButton("🔄 Sync Channels", callback_data="dash:syncall:1")],
-					*([[InlineKeyboardButton("🔙 Back", callback_data="dash:entry")]] if emperor else []),
-					[InlineKeyboardButton("❌ Close", callback_data="close")],
-				]
-			),
-		)
-		return
-
-	await target.reply(_render_personal_root_text(True), reply_markup=_build_personal_root_keyboard(emperor, True))
+	await target.reply(_render_personal_root_text(bool(items)), reply_markup=_build_root_keyboard())
 
 
 async def _safe_edit_or_reply(callback_query, text: str, reply_markup=None):
@@ -949,6 +1046,92 @@ async def _show_personal_manage_v2(callback_query, user_id: int, category: str, 
 	await callback_query.answer()
 
 
+async def _show_sync_prompt(target, user_id: int) -> None:
+	request_id = _register_sync_picker(user_id)
+	keyboard = _build_sync_prompt_keyboard(request_id)
+	text = (
+		"⚡ Add or Sync a Channel\n\n"
+		"Add the bot to your channel first.\n\n"
+		"If the bot is already added,\n"
+		"use:\n"
+		"🔄 Sync Channel\n"
+		"to connect it here."
+	)
+	await target.reply(text, reply_markup=keyboard)
+
+
+def _channel_link_from_chat(chat) -> str:
+	username = getattr(chat, "username", None)
+	if username:
+		return f"https://t.me/{username}"
+	return str(getattr(chat, "id", "unknown_channel"))
+
+
+async def _prepare_synced_channel_item(client, user_id: int, channel_id: int) -> dict | None:
+	chat = await client.get_chat(int(channel_id))
+	chat_type = str(getattr(chat, "type", None) or "").lower() or None
+	channel_title = getattr(chat, "title", None)
+	channel_username = getattr(chat, "username", None)
+	channel_link = _channel_link_from_chat(chat)
+	await add_channel(
+		int(user_id),
+		int(channel_id),
+		channel_link,
+		channel_title=channel_title,
+		channel_username=channel_username,
+	)
+	try:
+		await ensure_channel_record(
+			int(channel_id),
+			owner_id=int(user_id),
+			link=channel_link,
+			channel_title=channel_title,
+			channel_username=channel_username,
+			chat_type=chat_type,
+		)
+	except Exception:
+		logger.warning("[DASHBOARD] channel=%s action=ensure_channel_record result=failed", channel_id, exc_info=True)
+	channel_doc = await get_channel(int(channel_id))
+	if not channel_doc:
+		return None
+	lifecycle = channel_doc.get("lifecycle") or {}
+	state = str(lifecycle.get("state") or ACTIVE_STATE).lower()
+	if state not in _VALID_STATES and state != "paused":
+		state = ACTIVE_STATE
+	return {
+		"channel_id": int(channel_id),
+		"name": _safe_channel_name(channel_doc),
+		"state": state,
+		"lifecycle_state": str(lifecycle.get("state") or "").lower(),
+		"accepted_count": _as_int(channel_doc.get("accepted_count")),
+		"last_active": lifecycle.get("last_successful_access") or lifecycle.get("last_reconcile"),
+		"pending_count": len(await get_pending_users(int(channel_id))),
+		"invite_url": await get_operational_invite_link(int(channel_id)),
+	}
+
+
+async def _sync_selected_channel_v2(client, user_id: int, channel_id: int) -> tuple[bool, str, dict | None]:
+	try:
+		item = await _prepare_synced_channel_item(client, user_id, channel_id)
+	except Exception:
+		logger.warning("[DASHBOARD] channel=%s action=prepare_sync_item result=failed", channel_id, exc_info=True)
+		return False, "❌ Unable to Sync Channel\n\nThe bot is either:\n• missing permissions\n• not added correctly\n• unable to access join requests", None
+
+	if not item:
+		return False, "❌ Unable to Sync Channel\n\nThe bot is either:\n• missing permissions\n• not added correctly\n• unable to access join requests", None
+
+	try:
+		success, reply_text = await _sync_personal_channel_v2(client, user_id, item)
+	except Exception:
+		logger.warning("[DASHBOARD] channel=%s action=selected_sync result=failed", channel_id, exc_info=True)
+		return False, "❌ Unable to Sync Channel\n\nThe bot is either:\n• missing permissions\n• not added correctly\n• unable to access join requests", item
+
+	if success:
+		return True, f"✅ Channel Connected\n\n📢 {item.get('name') or 'Channel'}\n\nEverything is ready and working normally.", item
+
+	return False, reply_text or "❌ Unable to Sync Channel\n\nThe bot is either:\n• missing permissions\n• not added correctly\n• unable to access join requests", item
+
+
 @bot.on_message(filters.command("dashboard"))
 async def dashboard_command(client, message):
 	logger.info(
@@ -964,18 +1147,8 @@ async def dashboard_command(client, message):
 		return
 	user_id = int(user.id)
 	if await is_emperor(user_id):
-		await message.reply(
-			"⚡ Dashboard\n\nChoose a dashboard to open.",
-			reply_markup=InlineKeyboardMarkup(
-				[
-					[InlineKeyboardButton("🤖 Bot Dashboard", callback_data="dash:bot")],
-					[InlineKeyboardButton("👤 Personal Dashboard", callback_data="dash:personal:root")],
-					[InlineKeyboardButton("❌ Close", callback_data="close")],
-				]
-			),
-		)
+		await message.reply(_emperor_dashboard_text(), reply_markup=_build_emperor_dashboard_keyboard())
 		return
-
 	await _show_personal_root_v2(client, message, user_id, emperor=False)
 
 
@@ -985,21 +1158,15 @@ async def dashboard_entry_callback(client, callback_query):
 		return
 
 	user = getattr(callback_query, "from_user", None)
-	if not user or not await is_emperor(int(user.id)):
-		await callback_query.answer("Unauthorized", show_alert=True)
+	if not user:
+		await callback_query.answer()
 		return
 
-	await _safe_edit(
-		callback_query,
-		"⚡ Dashboard\n\nChoose a dashboard to open.",
-		reply_markup=InlineKeyboardMarkup(
-			[
-				[InlineKeyboardButton("🤖 Bot Dashboard", callback_data="dash:bot")],
-				[InlineKeyboardButton("👤 Personal Dashboard", callback_data="dash:personal:root")],
-				[InlineKeyboardButton("❌ Close", callback_data="close")],
-			]
-		),
-	)
+	if await is_emperor(int(user.id)):
+		await _safe_edit(callback_query, _emperor_dashboard_text(), reply_markup=_build_emperor_dashboard_keyboard())
+	else:
+		items = await _personal_dashboard_items(int(user.id))
+		await _safe_edit(callback_query, _render_personal_root_text(bool(items)), reply_markup=_build_root_keyboard())
 	await callback_query.answer()
 
 
@@ -1014,7 +1181,7 @@ async def dashboard_bot_callback(client, callback_query):
 		return
 
 	counts, total_accepted = await _collect_dashboard_counts()
-	await _safe_edit(callback_query, _render_dashboard_text(counts, total_accepted), reply_markup=_build_main_keyboard())
+	await _safe_edit(callback_query, _render_dashboard_text(counts, total_accepted), reply_markup=_build_emperor_dashboard_keyboard())
 	await callback_query.answer()
 
 
@@ -1029,8 +1196,8 @@ async def dashboard_panel_callback(client, callback_query):
 		return
 
 	user = getattr(callback_query, "from_user", None)
-	if not user or not await is_emperor(int(user.id)):
-		await callback_query.answer("Unauthorized", show_alert=True)
+	if not user:
+		await callback_query.answer()
 		return
 
 	data = str(getattr(callback_query, "data", ""))
@@ -1041,7 +1208,13 @@ async def dashboard_panel_callback(client, callback_query):
 		await callback_query.answer()
 		return
 
-	await _show_panel(callback_query, panel, page_num)
+	if panel == "active":
+		await _safe_edit(callback_query, _channel_status_menu_text(), reply_markup=_build_channel_status_menu_keyboard())
+	elif panel == "recovering":
+		await _safe_edit(callback_query, _channel_recovery_menu_text(), reply_markup=_build_channel_recovery_menu_keyboard())
+	else:
+		await _safe_edit(callback_query, _channel_recovery_menu_text(), reply_markup=_build_channel_recovery_menu_keyboard())
+	await callback_query.answer()
 
 
 @bot.on_callback_query(filters.regex(r"^dash:personal:root$"))
@@ -1054,10 +1227,11 @@ async def dashboard_personal_root_callback(client, callback_query):
 		await callback_query.answer()
 		return
 
-	user_id = int(user.id)
-	items = await _personal_dashboard_items(user_id)
-	keyboard = _build_personal_root_keyboard(await is_emperor(user_id), bool(items))
-	await _safe_edit(callback_query, _render_personal_root_text(bool(items)), reply_markup=keyboard)
+	if await is_emperor(int(user.id)):
+		await _safe_edit(callback_query, _emperor_dashboard_text(), reply_markup=_build_emperor_dashboard_keyboard())
+	else:
+		items = await _personal_dashboard_items(int(user.id))
+		await _safe_edit(callback_query, _render_personal_root_text(bool(items)), reply_markup=_build_root_keyboard())
 	await callback_query.answer()
 
 
@@ -1152,19 +1326,30 @@ async def dashboard_personal_sync_item_callback(client, callback_query):
 		await callback_query.answer("Channel not found", show_alert=True)
 		return
 
-	await _safe_edit(callback_query, "⚡ Synchronizing channel...")
+	await _safe_edit(
+		callback_query,
+		"⚡ Syncing Channel...\n\nChecking:\n• bot access\n• admin permissions\n• join request access",
+	)
 	try:
 		success, reply_text = await _sync_personal_channel_v2(client, int(user.id), item)
 	except Exception:
 		logger.warning("[DASHBOARD] channel=%s action=personal_sync result=failed", channel_id, exc_info=True)
-		success, reply_text = False, "⚠️ Waiting for a new join request to verify operational access."
+		success, reply_text = False, "❌ Unable to Sync Channel\n\nThe bot is either:\n• missing permissions\n• not added correctly\n• unable to access join requests"
 
 	if success:
-		await _safe_edit(callback_query, reply_text, reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data=f"dash:item:{category}:{channel_id}:{page_num}")], [InlineKeyboardButton("❌ Close", callback_data="close")]]))
+		await _safe_edit(
+			callback_query,
+			f"✅ Channel Recovered\n\n📢 {item.get('name') or 'Channel'}\n\nThe channel is working normally again and has been restored automatically.",
+			reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⚙️ Manage", callback_data=f"dash:manage:{channel_id}:{category}:{page_num}")], [InlineKeyboardButton("🔙 Back", callback_data=f"dash:cat:{category}:{page_num}")]]),
+		)
 		await callback_query.answer("Synchronized")
 		return
 
-	await _safe_edit(callback_query, reply_text, reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data=f"dash:item:{category}:{channel_id}:{page_num}")], [InlineKeyboardButton("❌ Close", callback_data="close")]]))
+	await _safe_edit(
+		callback_query,
+		reply_text or "❌ Sync Failed\n\nThe bot could not fully access this channel.\n\nPlease:\n• check bot permissions\n• make sure the bot is still added\n• re-add the bot if needed",
+		reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔄 Try Again", callback_data=f"dash:syncitem:{channel_id}:{category}:{page_num}")], [InlineKeyboardButton("🔙 Back", callback_data=f"dash:item:{category}:{channel_id}:{page_num}")]]),
+	)
 	await callback_query.answer()
 
 
@@ -1178,16 +1363,79 @@ async def dashboard_personal_sync_all_callback(client, callback_query):
 		await callback_query.answer()
 		return
 
-	await _safe_edit(callback_query, "⚡ Syncing your channels...")
-	try:
-		await _sync_personal_channels_v2(client, int(user.id))
-	except Exception:
-		logger.warning("[DASHBOARD] user=%s action=sync_all result=failed", getattr(user, "id", None), exc_info=True)
-
-	items = await _personal_dashboard_items(int(user.id))
-	keyboard = _build_personal_root_keyboard(await is_emperor(int(user.id)), bool(items))
-	await _safe_edit(callback_query, _render_personal_root_text(bool(items)), reply_markup=keyboard)
+	await _show_sync_prompt(callback_query.message, int(user.id))
 	await callback_query.answer()
+
+
+@bot.on_callback_query(filters.regex(r"^dash:sync:add$"))
+async def dashboard_sync_add_callback(client, callback_query):
+	if not await enforce_access(client, callback_query):
+		return
+
+	user = getattr(callback_query, "from_user", None)
+	if not user:
+		await callback_query.answer()
+		return
+
+	await _show_sync_prompt(callback_query.message, int(user.id))
+	await callback_query.answer()
+
+
+@bot.on_message(filters.create(lambda _, __, message: bool(getattr(message, "chat_shared", None))))
+async def dashboard_chat_shared_handler(client, message):
+	user = getattr(message, "from_user", None)
+	chat_shared = getattr(message, "chat_shared", None)
+	if not user or not chat_shared:
+		return
+
+	request_id = getattr(chat_shared, "request_id", None)
+	if request_id is None or not _consume_sync_picker(int(user.id), int(request_id)):
+		return
+
+	channel_id = int(getattr(chat_shared, "chat_id", 0))
+	if channel_id == 0:
+		return
+
+	status_message = await message.reply(
+		"⚡ Syncing Channel...\n\nChecking:\n• bot access\n• admin permissions\n• join request access",
+		reply_markup=None,
+	)
+	try:
+		success, reply_text, item = await _sync_selected_channel_v2(client, int(user.id), channel_id)
+	except Exception:
+		logger.warning("[DASHBOARD] channel=%s action=picker_sync result=failed", channel_id, exc_info=True)
+		success, reply_text, item = False, "❌ Unable to Sync Channel\n\nThe bot is either:\n• missing permissions\n• not added correctly\n• unable to access join requests", None
+
+	if success and item:
+		await status_message.edit_text(
+			reply_text,
+			reply_markup=InlineKeyboardMarkup(
+				[
+					[InlineKeyboardButton("⚙️ Manage", callback_data=f"dash:manage:{channel_id}:active:1")],
+					[InlineKeyboardButton("🔙 Back", callback_data="dash:entry")],
+				]
+			),
+		)
+		return
+
+	await status_message.edit_text(
+		reply_text or "❌ Unable to Sync Channel\n\nThe bot is either:\n• missing permissions\n• not added correctly\n• unable to access join requests",
+		reply_markup=InlineKeyboardMarkup(
+			[
+				[InlineKeyboardButton("🔄 Try Again", callback_data="dash:sync:add")],
+				[InlineKeyboardButton("🔙 Back", callback_data="dash:entry")],
+			]
+		),
+	)
+
+
+@bot.on_message(filters.text & filters.create(lambda _, __, message: str(getattr(message, "text", "")).strip() == "🔙 Back"))
+async def dashboard_sync_back_message(client, message):
+	user = getattr(message, "from_user", None)
+	if not user or int(user.id) not in _SYNC_PICKER_CONTEXT:
+		return
+	_clear_sync_picker(int(user.id))
+	await message.reply(_render_personal_root_text(bool(await _personal_dashboard_items(int(user.id)))), reply_markup=_build_root_keyboard())
 
 
 @bot.on_callback_query(filters.regex(r"^dash:sync:-?\d+:\d+$"))
