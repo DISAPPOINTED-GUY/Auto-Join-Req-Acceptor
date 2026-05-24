@@ -105,7 +105,7 @@ def _build_main_keyboard() -> InlineKeyboardMarkup:
 		[
 			[InlineKeyboardButton("🟢 Active / 🟡 Paused", callback_data="dash:panel:active:1")],
 			[InlineKeyboardButton("⚠️ Recovering / 🔴 Dead", callback_data="dash:panel:recovering:1")],
-			[InlineKeyboardButton("➕ Sync / Add Channel", callback_data="dash:sync:add")],
+			[InlineKeyboardButton("➕ Sync / New Channel", callback_data="dash:sync:add")],
 			[InlineKeyboardButton("🔙 Back", callback_data="close")],
 		]
 	)
@@ -154,7 +154,7 @@ def _build_root_keyboard(has_channels: bool, *, emperor: bool = False) -> Inline
 	if has_channels:
 		buttons.append([InlineKeyboardButton("🟢 Active / 🟡 Paused", callback_data="dash:panel:active:1")])
 		buttons.append([InlineKeyboardButton("⚠️ Recovering / 🔴 Dead", callback_data="dash:panel:recovering:1")])
-	buttons.append([InlineKeyboardButton("🔄 Sync / Add Channel", callback_data="dash:sync:add")])
+		buttons.append([InlineKeyboardButton("🔄 Sync / New Channel", callback_data="dash:sync:add")])
 	buttons.append([InlineKeyboardButton("🔙 Back", callback_data="dash:entry" if emperor else "close")])
 	return InlineKeyboardMarkup(buttons)
 
@@ -180,7 +180,7 @@ def _system_tools_text() -> str:
 def _build_system_tools_keyboard() -> InlineKeyboardMarkup:
 	return InlineKeyboardMarkup(
 		[
-			[InlineKeyboardButton("🔄 Sync / Add Channel", callback_data="dash:sync:add")],
+			[InlineKeyboardButton("🔄 Sync / New Channel", callback_data="dash:sync:add")],
 			[InlineKeyboardButton("🔙 Back", callback_data="dash:entry")],
 		]
 	)
@@ -247,7 +247,7 @@ def _root_dashboard_text(has_channels: bool) -> str:
 		return (
 			"⚡ No Channels Found\n\n"
 			"Add the bot to your channel first.\n\n"
-			"Then use Sync / Add Channel to connect it automatically."
+			"Then use Sync / New Channel to connect it automatically."
 		)
 	return "⚡ Dashboard\n\nManage your channels and auto join requests from here."
 
@@ -848,7 +848,7 @@ def _build_personal_root_keyboard(emperor: bool, has_channels: bool) -> InlineKe
 	if has_channels:
 		buttons.append([InlineKeyboardButton("🟢 Active / 🟡 Paused", callback_data="dash:panel:active:1")],)
 		buttons.append([InlineKeyboardButton("⚠️ Recovering / 🔴 Dead", callback_data="dash:panel:recovering:1")],)
-	buttons.append([InlineKeyboardButton("🔄 Sync / Add Channel", callback_data="dash:sync:add")])
+	buttons.append([InlineKeyboardButton("🔄 Sync / New Channel", callback_data="dash:sync:add")])
 	buttons.append([InlineKeyboardButton("🔙 Back", callback_data="dash:entry" if emperor else "close")])
 	return InlineKeyboardMarkup(buttons)
 
@@ -1093,7 +1093,7 @@ async def _show_sync_prompt(target, user_id: int) -> None:
 	request_id = _register_sync_picker(user_id)
 	keyboard = _build_sync_prompt_keyboard(request_id)
 	text = (
-		"⚡ Select a Channel\n\n"
+		"⚡ Sync / New Channel\n\n"
 		"Choose a channel where the bot has already been added."
 	)
 	await target.reply(text, reply_markup=keyboard)
@@ -1208,6 +1208,10 @@ async def dashboard_command(client, message):
 	user_id = int(user.id)
 	if await is_emperor(user_id):
 		await message.reply(_emperor_dashboard_text(), reply_markup=_build_emperor_dashboard_keyboard())
+		return
+	items = await _personal_dashboard_items(user_id)
+	if not items:
+		await _show_sync_prompt(message, user_id)
 		return
 	await _show_personal_root_v2(client, message, user_id, emperor=False)
 
@@ -1611,6 +1615,18 @@ async def dashboard_sync_back_message(client, message):
 	await message.reply("⚡ Returning to dashboard...", reply_markup=ReplyKeyboardRemove())
 	items = await _personal_dashboard_items(int(user.id))
 	await message.reply(_render_personal_root_text(bool(items)), reply_markup=_build_personal_root_keyboard(False, bool(items)))
+
+
+@bot.on_message(filters.private & filters.command())
+async def dashboard_sync_cancel_on_command(client, message):
+	user = getattr(message, "from_user", None)
+	if not user or int(user.id) not in _SYNC_PICKER_CONTEXT:
+		return
+	_clear_sync_picker(int(user.id))
+	try:
+		await message.reply("⚡ Sync cancelled.", reply_markup=ReplyKeyboardRemove())
+	except Exception:
+		pass
 
 
 @bot.on_callback_query(filters.regex(r"^dash:sync:-?\d+:\d+$"))
