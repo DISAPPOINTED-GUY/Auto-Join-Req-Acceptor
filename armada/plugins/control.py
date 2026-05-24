@@ -12,6 +12,7 @@ from armada.utils.moderation_runtime import (
 	find_moderation_task,
 	get_moderation_task,
 	pause_moderation_task,
+	prepare_accept_snapshot,
 	resume_moderation_task,
 	start_moderation_task,
 	task_controls,
@@ -424,12 +425,6 @@ async def _launch_moderation_task(client, message, user_id: int, channel_id: int
 	if bulk:
 		status_message = await message.reply("⚡ Processing all pending requests...")
 	else:
-		pending_users = await get_pending_users(int(channel_id))
-		if requested is not None:
-			pending_users = pending_users[: int(requested)]
-		if not pending_users:
-			await message.reply("**No pending join requests❗.**")
-			return None
 		status_message = await message.reply("⚡ Preparing moderation task...")
 	task = await start_moderation_task(
 		client,
@@ -517,13 +512,30 @@ async def control_channel_callback(client, callback_query):
 	channel_name = await get_channel_name(client, channel_id, fallback_name)
 
 	if base_action == "accept":
-		pending_users = await get_pending_users(channel_id)
+		pending_count, retry_after = await prepare_accept_snapshot(client, user_id=int(user.id), channel_id=int(channel_id))
+		if retry_after is not None and retry_after > 0 and pending_count == 0:
+			await _safe_update_message(
+				client,
+				callback_query.message,
+				"⚠ All moderation workers are temporarily rate-limited.\n\n"
+				f"⏳ Retry available in: {max(1, int(retry_after))} seconds",
+			)
+			await callback_query.answer()
+			return
+		if retry_after == -1 and pending_count == 0:
+			await _safe_update_message(
+				client,
+				callback_query.message,
+				"⚠ Moderation worker is currently unavailable.",
+			)
+			await callback_query.answer()
+			return
 		user_id = int(user.id)
 		await _set_accept_state(user_id, channel_id)
 		updated_message = await _safe_update_message(
 			client,
 			callback_query.message,
-			f"⚡ How many users do you want to accept?\n\n📦 Pending users: {len(pending_users)}",
+			f"⚡ How many users do you want to accept?\n\n📦 Pending Users: {pending_count}",
 		)
 		if updated_message is None:
 			updated_message = callback_query.message
@@ -636,12 +648,6 @@ async def accept_count_message(client, message):
 		return
 
 	channel_name = await get_channel_name(client, int(channel_id), None)
-
-	pending_users = await get_pending_users(int(channel_id))
-	if not pending_users:
-		await _clear_accept_state(int(user.id))
-		await message.reply("No pending users.")
-		return
 
 	task = await _launch_moderation_task(client, message, int(user.id), int(channel_id), channel_name, "accept", requested=requested)
 	await _clear_accept_state(int(user.id))
