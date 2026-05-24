@@ -1182,6 +1182,16 @@ def _peer_id_from_raw_peer(peer) -> int | None:
 		return None
 
 
+def _is_requested_peer_service_message(_, __, message) -> bool:
+	try:
+		from pyrogram import raw
+
+		action = getattr(message, "action", None)
+		return isinstance(action, raw.types.MessageActionRequestedPeer)
+	except Exception:
+		return False
+
+
 @bot.on_message(filters.command("dashboard"))
 async def dashboard_command(client, message):
 	logger.info(
@@ -1532,22 +1542,15 @@ async def dashboard_sync_add_callback(client, callback_query):
 	await callback_query.answer()
 
 
-@bot.on_raw_update()
-async def dashboard_sync_requested_peer_update(client, update, users, chats):
-	from pyrogram import raw
 
-	if not isinstance(update, (raw.types.UpdateNewMessage, raw.types.UpdateNewChannelMessage)):
-		return
-	message = getattr(update, "message", None)
-	if not isinstance(message, raw.types.MessageService):
-		return
-	action = getattr(message, "action", None)
-	if not isinstance(action, raw.types.MessageActionRequestedPeer):
-		return
+@bot.on_message(filters.private & filters.service & filters.create(_is_requested_peer_service_message))
+async def dashboard_sync_requested_peer_update(client, message):
 
-	user_id = _peer_id_from_raw_peer(getattr(message, "peer_id", None))
+	user = getattr(message, "from_user", None)
+	user_id = int(user.id) if user else _peer_id_from_raw_peer(getattr(message, "peer_id", None))
 	if not user_id:
 		return
+	action = getattr(message, "action", None)
 	if not _consume_sync_picker(int(user_id), int(getattr(action, "button_id", 0))):
 		return
 
@@ -1599,7 +1602,7 @@ async def dashboard_sync_requested_peer_update(client, update, users, chats):
 	)
 
 
-@bot.on_message(filters.text & filters.create(lambda _, __, message: str(getattr(message, "text", "")).strip() == "🔙 Back"))
+@bot.on_message(filters.private & filters.text & filters.create(lambda _, __, message: str(getattr(message, "text", "")).strip() == "🔙 Back"))
 async def dashboard_sync_back_message(client, message):
 	user = getattr(message, "from_user", None)
 	if not user or int(user.id) not in _SYNC_PICKER_CONTEXT:
