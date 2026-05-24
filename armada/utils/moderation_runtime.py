@@ -353,6 +353,79 @@ async def _wait_for_worker_membership(
 	return False
 
 
+async def _wait_for_worker_admin_rights(
+	bot_client,
+	worker: WorkerHandle,
+	channel_id: int,
+	*,
+	timeout: float = 12.0,
+	poll_interval: float = 0.75,
+) -> bool:
+	start_at = time.time()
+	deadline = start_at + max(0.1, float(timeout))
+	attempt = 0
+	logger.info(
+		"[MTProto] worker=%s action=admin_rights_wait started channel=%s timeout=%.2f poll_interval=%.2f",
+		worker.index,
+		channel_id,
+		timeout,
+		poll_interval,
+	)
+
+	while time.time() <= deadline:
+		attempt += 1
+		try:
+			member = await bot_client.get_chat_member(int(channel_id), int(worker.user_id))
+			status_value = getattr(member, "status", None)
+			status = str(getattr(status_value, "value", status_value) or "").lower()
+			_, privilege_snapshot = _worker_privilege_snapshot(member)
+			if status == "administrator" and bool(privilege_snapshot.get("can_invite_users", False)):
+				elapsed = time.time() - start_at
+				logger.info(
+					"[MTProto] worker=%s action=admin_rights_wait success channel=%s attempts=%s elapsed=%.2f privileges=%s",
+					worker.index,
+					channel_id,
+					attempt,
+					elapsed,
+					privilege_snapshot,
+				)
+				return True
+			elapsed = time.time() - start_at
+			logger.info(
+				"[MTProto] worker=%s action=admin_rights_wait retry channel=%s attempt=%s elapsed=%.2f status=%s privileges=%s",
+				worker.index,
+				channel_id,
+				attempt,
+				elapsed,
+				status,
+				privilege_snapshot,
+			)
+		except Exception:
+			elapsed = time.time() - start_at
+			logger.warning(
+				"[MTProto] worker=%s action=admin_rights_wait retry channel=%s attempt=%s elapsed=%.2f",
+				worker.index,
+				channel_id,
+				attempt,
+				elapsed,
+				exc_info=True,
+			)
+		remaining = deadline - time.time()
+		if remaining <= 0:
+			break
+		await asyncio.sleep(min(float(poll_interval), max(0.0, remaining)))
+
+	elapsed = time.time() - start_at
+	logger.warning(
+		"[MTProto] worker=%s action=admin_rights_wait timeout channel=%s attempts=%s elapsed=%.2f",
+		worker.index,
+		channel_id,
+		attempt,
+		elapsed,
+	)
+	return False
+
+
 def _task_text(task: ModerationTask) -> str:
 	status = "⏸ Paused" if task.paused else "▶ Running"
 	if task.cancelled:
@@ -1036,6 +1109,10 @@ async def _ensure_worker_access(bot_client, worker: WorkerHandle, channel_id: in
 			worker.user_id,
 			exc_info=True,
 		)
+		return False
+
+	if not await _wait_for_worker_admin_rights(bot_client, worker, channel_id):
+		worker.prepared_channels.discard(channel_id)
 		return False
 
 	if not await _verify_worker_admin(bot_client, worker, channel_id):
