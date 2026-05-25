@@ -911,6 +911,12 @@ async def reconcile_active_user_channels(client, user_id: int) -> list[int]:
             continue
 
     if not channel_ids:
+        try:
+            from armada.database.active_users import remove_user_if_no_channels
+
+            await remove_user_if_no_channels(int(user_id))
+        except Exception:
+            logger.warning("[RECONCILE] owner=%s action=active_cleanup result=failed", user_id, exc_info=True)
         return []
 
     now = _utc_now()
