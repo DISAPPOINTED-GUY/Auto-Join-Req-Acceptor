@@ -334,11 +334,11 @@ async def verify_force_sub_callback(client, callback_query):
         await _safe_send_message(
             client,
             user_id,
-            "✅ **Your channels are now resumed!**\n\n"
-            "🎉Auto-accept is now resumed.\n\n"
+            "✅ **Access Granted**\n\n"
+            "🎉 Auto-accept and its feature is now available.\n\n"
             "⚠️ **Note:** You'll need to re-verify if you leave any of the required channels.\n\n"
-            "👉 Press /help to explore commands or use /acceptall to accept all queued join requests.",
         )
+        
         await _replay_pending_control_command(client, user_id)
         await callback_query.answer("Verified ✅")
         return
