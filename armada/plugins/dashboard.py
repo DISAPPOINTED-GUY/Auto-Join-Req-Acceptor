@@ -1182,6 +1182,24 @@ def _peer_id_from_raw_peer(peer) -> int | None:
 		return None
 
 
+def _extract_requested_peer_payload(message):
+	"""Return (raw_message, action) for request-peer service messages."""
+	try:
+		from pyrogram import raw
+	except Exception:
+		return None
+
+	raw_message = getattr(message, "raw", None) or getattr(message, "_raw", None)
+	action = getattr(raw_message or message, "action", None)
+	if not isinstance(action, raw.types.MessageActionRequestedPeer):
+		return None
+	return raw_message or message, action
+
+
+def _is_requested_peer_service_message(message) -> bool:
+	return _extract_requested_peer_payload(message) is not None
+
+
 @bot.on_message(filters.command("dashboard"))
 async def dashboard_command(client, message):
 	logger.info(
@@ -1532,36 +1550,71 @@ async def dashboard_sync_add_callback(client, callback_query):
 	await callback_query.answer()
 
 
-@bot.on_raw_update()
-async def dashboard_sync_requested_peer_update(client, update, users, chats):
-	from pyrogram import raw
-
-	if not isinstance(update, (raw.types.UpdateNewMessage, raw.types.UpdateNewChannelMessage)):
-		return
-	message = getattr(update, "message", None)
-	if not isinstance(message, raw.types.MessageService):
-		return
-	action = getattr(message, "action", None)
-	if not isinstance(action, raw.types.MessageActionRequestedPeer):
+@bot.on_message(filters.private & filters.service & filters.create(lambda _, __, message: _is_requested_peer_service_message(message)))
+async def dashboard_sync_requested_peer_message(client, message):
+	payload = _extract_requested_peer_payload(message)
+	if not payload:
 		return
 
-	user_id = _peer_id_from_raw_peer(getattr(message, "peer_id", None))
+	raw_message, action = payload
+	request_id = int(getattr(action, "button_id", 0) or 0)
+	user_id = getattr(getattr(message, "from_user", None), "id", None)
+	if user_id is None:
+		user_id = _peer_id_from_raw_peer(getattr(raw_message, "peer_id", None))
 	if not user_id:
 		return
-	if not _consume_sync_picker(int(user_id), int(getattr(action, "button_id", 0))):
+
+	logger.info(
+		"[DASHBOARD_SYNC_PICKER] action=%s request_id=%s user=%s",
+		type(action).__name__,
+		request_id,
+		user_id,
+	)
+
+	if not _consume_sync_picker(int(user_id), request_id):
 		return
 
 	channel_id = _peer_id_from_raw_peer(getattr(action, "peer", None))
-	if not channel_id:
-		return
+	logger.info(
+		"[DASHBOARD_SYNC_PICKER] action=peer_selected request_id=%s channel_id=%s",
+		request_id,
+		channel_id,
+	)
 
 	status_message = await client.send_message(
 		int(user_id),
 		"⚡ Syncing Channel...\n\nChecking:\n• bot access\n• admin permissions\n• join request access",
 		reply_markup=ReplyKeyboardRemove(),
 	)
+
+	if not channel_id:
+		logger.info(
+			"[DASHBOARD_SYNC_PICKER] action=metadata_parse result=failed request_id=%s",
+			request_id,
+		)
+		try:
+			await status_message.delete()
+		except Exception:
+			pass
+		await client.send_message(
+			int(user_id),
+			"❌ Unable to Connect Channel\n\nPlease make sure:\n• the bot is added\n• admin permissions are enabled\n• join request access is allowed",
+			reply_markup=InlineKeyboardMarkup(
+				[
+					[InlineKeyboardButton("🔄 Try Again", callback_data="dash:sync:add")],
+					[InlineKeyboardButton("🔙 Back", callback_data="dash:entry")],
+				]
+			),
+		)
+		return
+
 	try:
 		success, reply_text, item = await _sync_selected_channel_v2(client, int(user_id), int(channel_id))
+		logger.info(
+			"[DASHBOARD_SYNC_PICKER] action=metadata_parse result=%s channel_id=%s",
+			"success" if item else "failed",
+			channel_id,
+		)
 	except Exception:
 		logger.warning("[DASHBOARD] channel=%s action=picker_sync result=failed", channel_id, exc_info=True)
 		success, reply_text, item = False, "❌ Unable to Connect Channel\n\nPlease make sure:\n• the bot is added\n• admin permissions are enabled\n• join request access is allowed", None
