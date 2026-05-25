@@ -1532,23 +1532,20 @@ async def dashboard_sync_add_callback(client, callback_query):
 	await callback_query.answer()
 
 
-@bot.on_message(filters.private)
-async def dashboard_sync_requested_peer_message(client, message):
+@bot.on_raw_update()
+async def dashboard_sync_requested_peer_update(client, update, users, chats):
 	from pyrogram import raw
 
-	if not getattr(message, "service", False):
+	if not isinstance(update, (raw.types.UpdateNewMessage, raw.types.UpdateNewChannelMessage)):
+		return
+	message = getattr(update, "message", None)
+	if not isinstance(message, raw.types.MessageService):
+		return
+	action = getattr(message, "action", None)
+	if not isinstance(action, raw.types.MessageActionRequestedPeer):
 		return
 
-	raw_message = getattr(message, "raw", None) or getattr(message, "_raw", None)
-	if raw_message is None:
-		return
-	if not isinstance(raw_message, raw.types.MessageService):
-		return
-	if not isinstance(getattr(raw_message, "action", None), raw.types.MessageActionRequestedPeer):
-		return
-
-	action = raw_message.action
-	user_id = _peer_id_from_raw_peer(getattr(raw_message, "peer_id", None))
+	user_id = _peer_id_from_raw_peer(getattr(message, "peer_id", None))
 	if not user_id:
 		return
 	if not _consume_sync_picker(int(user_id), int(getattr(action, "button_id", 0))):
@@ -1602,7 +1599,7 @@ async def dashboard_sync_requested_peer_message(client, message):
 	)
 
 
-@bot.on_message(filters.private & filters.text & filters.create(lambda _, __, message: str(getattr(message, "text", "")).strip() == "🔙 Back"))
+@bot.on_message(filters.text & filters.create(lambda _, __, message: str(getattr(message, "text", "")).strip() == "🔙 Back"))
 async def dashboard_sync_back_message(client, message):
 	user = getattr(message, "from_user", None)
 	if not user or int(user.id) not in _SYNC_PICKER_CONTEXT:
