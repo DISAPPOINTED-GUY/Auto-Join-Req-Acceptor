@@ -1182,12 +1182,102 @@ def _peer_id_from_raw_peer(peer) -> int | None:
 		return None
 
 
-def _is_requested_peer_service_message(_, __, message) -> bool:
+def _safe_int(value) -> int | None:
 	try:
-		from pyrogram import raw
+		if value is None:
+			return None
+		return int(value)
+	except Exception:
+		return None
+
+
+def _extract_picker_response_payload(message) -> tuple[int | None, int | None, dict]:
+	action = getattr(message, "action", None)
+	requested_peer = getattr(message, "requested_peer", None)
+	peer_shared = getattr(message, "peer_shared", None)
+	chat_shared = getattr(message, "chat_shared", None)
+	service = getattr(message, "service", None)
+
+	request_id = None
+	channel_id = None
+	peer_from_action = _peer_id_from_raw_peer(getattr(action, "peer", None))
+	if peer_from_action:
+		channel_id = int(peer_from_action)
+
+	for candidate in (action, requested_peer, peer_shared, chat_shared):
+		if request_id is None:
+			request_id = _safe_int(getattr(candidate, "button_id", None))
+		if request_id is None:
+			request_id = _safe_int(getattr(candidate, "request_id", None))
+		if channel_id is None:
+			channel_id = _safe_int(getattr(candidate, "channel_id", None))
+		if channel_id is None:
+			channel_id = _safe_int(getattr(candidate, "chat_id", None))
+		if channel_id is None:
+			channel_id = _safe_int(getattr(candidate, "peer_id", None))
+
+	debug_payload = {
+		"message_type": type(message).__name__,
+		"action_type": type(action).__name__ if action is not None else None,
+		"service_type": type(service).__name__ if service is not None else None,
+		"requested_peer_type": type(requested_peer).__name__ if requested_peer is not None else None,
+		"peer_shared_type": type(peer_shared).__name__ if peer_shared is not None else None,
+		"chat_shared_type": type(chat_shared).__name__ if chat_shared is not None else None,
+		"action_button_id": _safe_int(getattr(action, "button_id", None)),
+		"action_request_id": _safe_int(getattr(action, "request_id", None)),
+		"action_peer_id": peer_from_action,
+		"requested_peer_button_id": _safe_int(getattr(requested_peer, "button_id", None)),
+		"requested_peer_request_id": _safe_int(getattr(requested_peer, "request_id", None)),
+		"requested_peer_peer_id": _peer_id_from_raw_peer(getattr(requested_peer, "peer", None)),
+		"peer_shared_button_id": _safe_int(getattr(peer_shared, "button_id", None)),
+		"peer_shared_request_id": _safe_int(getattr(peer_shared, "request_id", None)),
+		"peer_shared_peer_id": _safe_int(getattr(peer_shared, "peer_id", None)),
+		"chat_shared_button_id": _safe_int(getattr(chat_shared, "button_id", None)),
+		"chat_shared_request_id": _safe_int(getattr(chat_shared, "request_id", None)),
+		"chat_shared_chat_id": _safe_int(getattr(chat_shared, "chat_id", None)),
+	}
+	return request_id, channel_id, debug_payload
+
+
+def _is_sync_picker_candidate_message(_, __, message) -> bool:
+	try:
+		user = getattr(message, "from_user", None)
+		user_id = int(user.id) if user else _peer_id_from_raw_peer(getattr(message, "peer_id", None))
+		if not user_id:
+			return False
+
+		record = _SYNC_PICKER_CONTEXT.get(int(user_id))
+		if not record:
+			return False
+		active_request_id, expires_at = record
+		if expires_at < time.time():
+			_SYNC_PICKER_CONTEXT.pop(int(user_id), None)
+			return False
 
 		action = getattr(message, "action", None)
-		return isinstance(action, raw.types.MessageActionRequestedPeer)
+		action_name = type(action).__name__.lower() if action is not None else ""
+		candidate = any(
+			[
+				getattr(message, "requested_peer", None) is not None,
+				getattr(message, "peer_shared", None) is not None,
+				getattr(message, "chat_shared", None) is not None,
+				action is not None and "requested" in action_name and "peer" in action_name,
+				action is not None and "shared" in action_name and ("peer" in action_name or "chat" in action_name),
+			]
+		)
+		if not candidate:
+			return False
+
+		request_id, channel_id, debug_payload = _extract_picker_response_payload(message)
+		logger.info(
+			"[DASHBOARD][SYNC_PICKER_DEBUG] stage=candidate user=%s active_request_id=%s extracted_request_id=%s extracted_channel_id=%s payload=%s",
+			int(user_id),
+			int(active_request_id),
+			request_id,
+			channel_id,
+			debug_payload,
+		)
+		return True
 	except Exception:
 		return False
 
@@ -1543,19 +1633,41 @@ async def dashboard_sync_add_callback(client, callback_query):
 
 
 
-@bot.on_message(filters.private & filters.service & filters.create(_is_requested_peer_service_message))
+@bot.on_message(filters.private & filters.create(_is_sync_picker_candidate_message))
 async def dashboard_sync_requested_peer_update(client, message):
 
 	user = getattr(message, "from_user", None)
 	user_id = int(user.id) if user else _peer_id_from_raw_peer(getattr(message, "peer_id", None))
 	if not user_id:
 		return
-	action = getattr(message, "action", None)
-	if not _consume_sync_picker(int(user_id), int(getattr(action, "button_id", 0))):
-		return
 
-	channel_id = _peer_id_from_raw_peer(getattr(action, "peer", None))
-	if not channel_id:
+	request_id, channel_id, debug_payload = _extract_picker_response_payload(message)
+	if request_id is None:
+		record = _SYNC_PICKER_CONTEXT.get(int(user_id))
+		if record and record[1] > time.time():
+			request_id = int(record[0])
+			logger.info(
+				"[DASHBOARD][SYNC_PICKER_DEBUG] stage=fallback_request_id user=%s fallback_request_id=%s payload=%s",
+				int(user_id),
+				int(request_id),
+				debug_payload,
+			)
+	logger.info(
+		"[DASHBOARD][SYNC_PICKER_DEBUG] stage=received user=%s extracted_request_id=%s extracted_channel_id=%s payload=%s",
+		int(user_id),
+		request_id,
+		channel_id,
+		debug_payload,
+	)
+	if request_id is None:
+		return
+	if not _consume_sync_picker(int(user_id), int(request_id)):
+		logger.info(
+			"[DASHBOARD][SYNC_PICKER_DEBUG] stage=ignored_request_mismatch user=%s extracted_request_id=%s payload=%s",
+			int(user_id),
+			request_id,
+			debug_payload,
+		)
 		return
 
 	status_message = await client.send_message(
@@ -1563,6 +1675,28 @@ async def dashboard_sync_requested_peer_update(client, message):
 		"⚡ Syncing Channel...\n\nChecking:\n• bot access\n• admin permissions\n• join request access",
 		reply_markup=ReplyKeyboardRemove(),
 	)
+	if not channel_id:
+		try:
+			await status_message.delete()
+		except Exception:
+			pass
+		await client.send_message(
+			int(user_id),
+			"❌ Unable to read selected channel.\n\nPlease try Sync / Add Channel again.",
+			reply_markup=InlineKeyboardMarkup(
+				[
+					[InlineKeyboardButton("🔄 Try Again", callback_data="dash:sync:add")],
+					[InlineKeyboardButton("🔙 Back", callback_data="dash:entry")],
+				]
+			),
+		)
+		logger.info(
+			"[DASHBOARD][SYNC_PICKER_DEBUG] stage=missing_channel_id user=%s extracted_request_id=%s payload=%s",
+			int(user_id),
+			request_id,
+			debug_payload,
+		)
+		return
 	try:
 		success, reply_text, item = await _sync_selected_channel_v2(client, int(user_id), int(channel_id))
 	except Exception:
