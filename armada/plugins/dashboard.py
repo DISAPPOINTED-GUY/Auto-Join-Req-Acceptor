@@ -461,7 +461,7 @@ async def _show_personal_dashboard_message(client, message, user_id: int, page: 
 	items = await _build_personal_channels(user_id)
 	if not items:
 		text = _render_personal_dashboard_text([], page, 1, emperor=emperor)
-		await message.reply(text, reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔄 Sync Channels", callback_data="dash:psyncall:1")], [InlineKeyboardButton("🔙 Back", callback_data="dash:entry" if emperor else "close")], [InlineKeyboardButton("❌ Close", callback_data="close")]]))
+		await message.reply(text, reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔄 Sync / Add Channel", callback_data="dash:sync:add")], [InlineKeyboardButton("🔙 Back", callback_data="dash:entry" if emperor else "close")], [InlineKeyboardButton("❌ Close", callback_data="close")]]))
 		return
 	page_items, page_num, total_pages = _paginate(items, page)
 	text = _render_personal_dashboard_text(page_items, page_num, total_pages, emperor=emperor)
@@ -475,7 +475,7 @@ async def _show_personal_dashboard_edit(callback_query, user_id: int, page: int 
 		text = _render_personal_dashboard_text([], page, 1, emperor=emperor)
 		keyboard = InlineKeyboardMarkup(
 			[
-				[InlineKeyboardButton("🔄 Sync Channels", callback_data="dash:psyncall:1")],
+				[InlineKeyboardButton("🔄 Sync / Add Channel", callback_data="dash:sync:add")],
 				[InlineKeyboardButton("🔙 Back", callback_data="dash:entry" if emperor else "close")],
 				[InlineKeyboardButton("❌ Close", callback_data="close")],
 			]
@@ -1053,7 +1053,7 @@ async def _show_personal_root_v2(client, target, user_id: int, *, emperor: bool)
 			_render_personal_root_text(False),
 			reply_markup=InlineKeyboardMarkup(
 				[
-					[InlineKeyboardButton("🔄 Sync Channels", callback_data="dash:psyncall:1")],
+					[InlineKeyboardButton("🔄 Sync / Add Channel", callback_data="dash:sync:add")],
 					*([[InlineKeyboardButton("🔙 Back", callback_data="dash:entry")]] if emperor else []),
 					[InlineKeyboardButton("❌ Close", callback_data="close")],
 				]
