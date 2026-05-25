@@ -52,6 +52,88 @@ def _help_others_back_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data="help:others")]])
 
 
+def _help_advanced_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        [
+            [InlineKeyboardButton("📘 /help", callback_data="help:cmd:help"), InlineKeyboardButton("📊 /stats", callback_data="help:cmd:stats")],
+            [InlineKeyboardButton("⚡ /dashboard", callback_data="help:cmd:dashboard"), InlineKeyboardButton("🔔 /notifications", callback_data="help:cmd:notifications")],
+            [InlineKeyboardButton("📡 /acceptall", callback_data="help:cmd:acceptall"), InlineKeyboardButton("⚡ /accept", callback_data="help:cmd:accept")],
+            [InlineKeyboardButton("⏸ /pause", callback_data="help:cmd:pause"), InlineKeyboardButton("▶ /resume", callback_data="help:cmd:resume")],
+            [InlineKeyboardButton("📢 /broadcast", callback_data="help:cmd:broadcast"), InlineKeyboardButton("⚡ /active_broadcast", callback_data="help:cmd:active_broadcast")],
+            [InlineKeyboardButton("🛑 /stop", callback_data="help:cmd:stop")],
+            [InlineKeyboardButton("🔙 Back", callback_data="help:main")],
+        ]
+    )
+
+
+def _help_command_detail_text(command: str) -> str | None:
+    command = str(command or "").lower().strip()
+    details = {
+        "help": (
+            "📘 /help\n\n"
+            "Open the help menu and command reference.\n\n"
+            "Use this when you want a quick overview of bot features."
+        ),
+        "stats": (
+            "📊 /stats\n\n"
+            "View bot stats or your channel stats.\n\n"
+            "If you are an emperor, this opens the bot stats panels. Otherwise it shows your linked channel stats."
+        ),
+        "dashboard": (
+            "⚡ /dashboard\n\n"
+            "Open the lifecycle and recovery dashboard.\n\n"
+            "Use this to inspect active, paused, recovering, and ghosted channels, then sync or manage them."
+        ),
+        "notifications": (
+            "🔔 /notifications\n\n"
+            "Toggle join-request notification preferences.\n\n"
+            "Use this to turn join alerts on or off for your channels."
+        ),
+        "acceptall": (
+            "📡 /acceptall\n\n"
+            "Accept every pending join request for a selected channel.\n\n"
+            "If no channel is provided, the bot will ask you to choose one first.\n"
+            "This command may trigger force-sub verification before it continues."
+        ),
+        "accept": (
+            "⚡ /accept\n\n"
+            "Accept a limited number of pending join requests for a selected channel.\n\n"
+            "Example: /accept 10\n"
+            "Or choose a channel first when no argument is supplied."
+        ),
+        "pause": (
+            "⏸ /pause\n\n"
+            "Pause auto-accept for a channel.\n\n"
+            "When no channel is supplied, the bot shows the channel picker first."
+        ),
+        "resume": (
+            "▶ /resume\n\n"
+            "Resume auto-accept for a channel.\n\n"
+            "When no channel is supplied, the bot shows the channel picker first."
+        ),
+        "broadcast": (
+            "📢 /broadcast\n\n"
+            "Start a broadcast to users.\n\n"
+            "This is an emperor-only command used to send messages to target audiences."
+        ),
+        "active_broadcast": (
+            "⚡ /active_broadcast\n\n"
+            "Broadcast to active users.\n\n"
+            "This is an emperor-only command for active-user messaging flows."
+        ),
+        "stop": (
+            "🛑 /stop\n\n"
+            "Stop an ongoing broadcast.\n\n"
+            "This is used to cancel a broadcast that is already running."
+        ),
+    }
+    return details.get(command)
+
+
+def _help_command_back_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data="help:advanced")]])
+
+
 def _stats_back_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="stats")]])
 
@@ -608,54 +690,40 @@ async def stats_channel_callback(client, callback_query):
 
 @bot.on_callback_query(filters.regex("^help:basic$"))
 async def help_basic_callback(client, callback_query):
-    if not await enforce_access(client, callback_query):
-        return
-
     await _replace_help_message(callback_query, HELP_BASIC_TEXT, reply_markup=_help_back_main_keyboard())
     await callback_query.answer()
 
 
 @bot.on_callback_query(filters.regex("^help:advanced$"))
 async def help_advanced_callback(client, callback_query):
-    if not await enforce_access(client, callback_query):
-        return
-
-    await _replace_help_message(callback_query, HELP_ADVANCED_TEXT, reply_markup=_help_back_main_keyboard())
+    text = (
+        "⚙️ **Advanced Commands**\n\n"
+        "Choose a command below to see what it does and how to use it."
+    )
+    await _replace_help_message(callback_query, text, reply_markup=_help_advanced_keyboard())
     await callback_query.answer()
 
 
 @bot.on_callback_query(filters.regex("^help:others$"))
 async def help_others_callback(client, callback_query):
-    if not await enforce_access(client, callback_query):
-        return
-
     await _replace_help_message(callback_query, HELP_OTHERS_TEXT, reply_markup=_help_others_keyboard())
     await callback_query.answer()
 
 
 @bot.on_callback_query(filters.regex("^help:main$"))
 async def help_back_main_callback(client, callback_query):
-    if not await enforce_access(client, callback_query):
-        return
-
     await _replace_help_message(callback_query, HELP_MAIN_TEXT, reply_markup=_help_main_keyboard())
     await callback_query.answer()
 
 
 @bot.on_callback_query(filters.regex("^help:source$"))
 async def source_code_callback(client, callback_query):
-    if not await enforce_access(client, callback_query):
-        return
-
     await _replace_help_message(callback_query, HELP_SOURCE_TEXT, reply_markup=_help_others_back_keyboard())
     await callback_query.answer()
 
 
 @bot.on_callback_query(filters.regex("^help:contributors$"))
 async def contributors_callback(client, callback_query):
-    if not await enforce_access(client, callback_query):
-        return
-
     keyboard = InlineKeyboardMarkup(
         [
             [InlineKeyboardButton("🌐 CyberLegends Network", url="https://t.me/Cyberlegends_Network")],
@@ -663,6 +731,24 @@ async def contributors_callback(client, callback_query):
         ]
     )
     await _replace_help_message(callback_query, HELP_CONTRIBUTORS_TEXT, reply_markup=keyboard)
+    await callback_query.answer()
+
+
+@bot.on_callback_query(filters.regex(r"^help:cmd:[a-z_]+$"))
+async def help_command_detail_callback(client, callback_query):
+    data = str(getattr(callback_query, "data", ""))
+    try:
+        command = data.split(":", 2)[2]
+    except Exception:
+        await callback_query.answer()
+        return
+
+    text = _help_command_detail_text(command)
+    if not text:
+        await callback_query.answer("Command not found", show_alert=True)
+        return
+
+    await _replace_help_message(callback_query, text, reply_markup=_help_command_back_keyboard())
     await callback_query.answer()
 
 
