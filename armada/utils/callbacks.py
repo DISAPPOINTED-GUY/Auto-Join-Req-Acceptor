@@ -335,7 +335,7 @@ async def verify_force_sub_callback(client, callback_query):
             client,
             user_id,
             "✅ **Access Granted**\n\n"
-            "🎉 Auto-accept and its feature is now available.\n\n"
+            "🎉 Auto-accept its other features are now available.\n\n"
             "⚠️ **Note:** You'll need to re-verify if you leave any of the required channels.\n\n"
         )
         
