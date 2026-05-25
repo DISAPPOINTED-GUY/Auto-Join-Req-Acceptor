@@ -1532,15 +1532,11 @@ async def dashboard_sync_add_callback(client, callback_query):
 	await callback_query.answer()
 
 
-@bot.on_raw_update()
-async def dashboard_sync_requested_peer_update(client, update, users, chats):
+
+@bot.on_message(filters.private & filters.service)
+async def dashboard_sync_requested_peer_update(client, message):
 	from pyrogram import raw
 
-	if not isinstance(update, (raw.types.UpdateNewMessage, raw.types.UpdateNewChannelMessage)):
-		return
-	message = getattr(update, "message", None)
-	if not isinstance(message, raw.types.MessageService):
-		return
 	action = getattr(message, "action", None)
 	if not isinstance(action, raw.types.MessageActionRequestedPeer):
 		return
