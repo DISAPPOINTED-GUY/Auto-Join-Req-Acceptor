@@ -764,6 +764,31 @@ def _personal_category_title(category: str) -> str:
 	return "Active"
 
 
+def _display_state_label(state: str) -> str:
+	state = str(state or ACTIVE_STATE).lower()
+	if state == ACTIVE_STATE:
+		return "Active"
+	if state == "paused":
+		return "Paused"
+	if state == PHANTOM_STATE:
+		return "Recovering"
+	if state == GHOSTED_STATE:
+		return "Ghosted"
+	return "Active"
+
+
+def _resolve_effective_state(entry_status: str, lifecycle_state: str) -> str:
+	status = str(entry_status or ACTIVE_STATE).lower()
+	lifecycle_state = str(lifecycle_state or "").lower()
+	if status == "paused":
+		return "paused"
+	if lifecycle_state in {PHANTOM_STATE, GHOSTED_STATE}:
+		return lifecycle_state
+	if status in {ACTIVE_STATE, PHANTOM_STATE, GHOSTED_STATE}:
+		return status
+	return ACTIVE_STATE
+
+
 def _personal_category_icon(category: str) -> str:
 	category = str(category or "").lower()
 	if category == ACTIVE_STATE:
@@ -1112,13 +1137,6 @@ async def _prepare_synced_channel_item(client, user_id: int, channel_id: int) ->
 	channel_title = getattr(chat, "title", None)
 	channel_username = getattr(chat, "username", None)
 	channel_link = _channel_link_from_chat(chat)
-	await add_channel(
-		int(user_id),
-		int(channel_id),
-		channel_link,
-		channel_title=channel_title,
-		channel_username=channel_username,
-	)
 	try:
 		await ensure_channel_record(
 			int(channel_id),
@@ -1146,6 +1164,10 @@ async def _prepare_synced_channel_item(client, user_id: int, channel_id: int) ->
 		"last_active": lifecycle.get("last_successful_access") or lifecycle.get("last_reconcile"),
 		"pending_count": len(await get_pending_users(int(channel_id))),
 		"invite_url": await get_operational_invite_link(int(channel_id)),
+		"channel_link": channel_link,
+		"channel_title": channel_title,
+		"channel_username": channel_username,
+		"chat_type": chat_type,
 	}
 
 
@@ -1159,6 +1181,36 @@ async def _sync_selected_channel_v2(client, user_id: int, channel_id: int) -> tu
 	if not item:
 		return False, "❌ Unable to Connect Channel\n\nPlease make sure:\n• the bot is added\n• admin permissions are enabled\n• join request access is allowed", None
 
+	existing_entry = None
+	try:
+		for entry in await get_user_channels(int(user_id)):
+			if int(entry.get("channel_id", 0)) == int(channel_id):
+				existing_entry = entry
+				break
+	except Exception:
+		existing_entry = None
+
+	if existing_entry:
+		effective_state = _resolve_effective_state(existing_entry.get("status"), item.get("lifecycle_state"))
+		item["state"] = effective_state
+		name = str(item.get("name") or "").strip()
+		if not name or name == "Channel":
+			stored_title = str(existing_entry.get("channel_title") or "").strip()
+			stored_username = str(existing_entry.get("channel_username") or "").strip()
+			if stored_title:
+				name = stored_title
+			elif stored_username:
+				name = f"@{stored_username}" if not stored_username.startswith("@") else stored_username
+			else:
+				name = "Channel"
+		state_label = _display_state_label(effective_state)
+		return True, (
+			"✅ Channel Already Connected\n\n"
+			f"📢 {name}\n"
+			f"📌 State: {state_label}\n\n"
+			"Everything is already synced correctly."
+		), item
+
 	try:
 		success, reply_text = await _sync_personal_channel_v2(client, user_id, item)
 	except Exception:
@@ -1166,6 +1218,17 @@ async def _sync_selected_channel_v2(client, user_id: int, channel_id: int) -> tu
 		return False, "❌ Unable to Connect Channel\n\nPlease make sure:\n• the bot is added\n• admin permissions are enabled\n• join request access is allowed", item
 
 	if success:
+		try:
+			await add_channel(
+				int(user_id),
+				int(channel_id),
+				str(item.get("channel_link") or channel_id),
+				channel_title=item.get("channel_title"),
+				channel_username=item.get("channel_username"),
+			)
+		except Exception:
+			logger.warning("[DASHBOARD] channel=%s action=sync_add_mapping result=failed", channel_id, exc_info=True)
+			return False, "❌ Unable to Save Channel Mapping\n\nPlease try syncing again.", item
 		return True, f"✅ Channel Connected\n\n📢 {item.get('name') or 'Channel'}\n\nEverything is ready and working normally.", item
 
 	return False, reply_text or "❌ Unable to Connect Channel\n\nPlease make sure:\n• the bot is added\n• admin permissions are enabled\n• join request access is allowed", item
@@ -1571,12 +1634,15 @@ async def dashboard_sync_requested_peer_update(client, update, users, chats):
 			await status_message.delete()
 		except Exception:
 			pass
+		category = str(item.get("state") or ACTIVE_STATE).lower()
+		if category not in {ACTIVE_STATE, "paused", PHANTOM_STATE, GHOSTED_STATE}:
+			category = ACTIVE_STATE
 		await client.send_message(
 			int(user_id),
 			reply_text,
 			reply_markup=InlineKeyboardMarkup(
 				[
-					[InlineKeyboardButton("⚙️ Manage Channel", callback_data=f"dash:manage:{int(channel_id)}:active:1")],
+					[InlineKeyboardButton("⚙️ Manage Channel", callback_data=f"dash:manage:{int(channel_id)}:{category}:1")],
 					[InlineKeyboardButton("🔙 Back", callback_data="dash:entry")],
 				]
 			),

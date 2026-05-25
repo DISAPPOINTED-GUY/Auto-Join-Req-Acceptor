@@ -627,6 +627,9 @@ async def accept_count_message(client, message):
 	if not state or str(state.get("mode", "")).lower() != "accept":
 		return
 
+	if not await enforce_access(client, message):
+		return
+
 	text = str(getattr(message, "text", "") or "").strip()
 	try:
 		requested = int(text)
