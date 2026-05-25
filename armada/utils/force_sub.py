@@ -115,10 +115,6 @@ async def clear_force_sub_prompt(user_id: int) -> None:
 				"force_sub_prompt_message_id": "",
 				"force_sub_prompt_chat_id": "",
 				"force_sub_prompt_text": "",
-				"force_sub_pending_command": "",
-				"force_sub_pending_text": "",
-				"force_sub_pending_chat_id": "",
-				"force_sub_pending_message_id": "",
 			}
 		},
 		upsert=False,
