@@ -55,13 +55,23 @@ def _help_others_back_keyboard() -> InlineKeyboardMarkup:
 def _help_advanced_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         [
-            [InlineKeyboardButton("📘 /help", callback_data="help:cmd:help"), InlineKeyboardButton("📊 /stats", callback_data="help:cmd:stats")],
             [InlineKeyboardButton("⚡ /dashboard", callback_data="help:cmd:dashboard"), InlineKeyboardButton("🔔 /notifications", callback_data="help:cmd:notifications")],
             [InlineKeyboardButton("📡 /acceptall", callback_data="help:cmd:acceptall"), InlineKeyboardButton("⚡ /accept", callback_data="help:cmd:accept")],
             [InlineKeyboardButton("⏸ /pause", callback_data="help:cmd:pause"), InlineKeyboardButton("▶ /resume", callback_data="help:cmd:resume")],
-            [InlineKeyboardButton("📢 /broadcast", callback_data="help:cmd:broadcast"), InlineKeyboardButton("⚡ /active_broadcast", callback_data="help:cmd:active_broadcast")],
-            [InlineKeyboardButton("🛑 /stop", callback_data="help:cmd:stop")],
+            [InlineKeyboardButton("📢 /broadcast", callback_data="help:cmd:broadcast")],
+            [InlineKeyboardButton("📊 /stats", callback_data="help:cmd:stats")],
             [InlineKeyboardButton("🔙 Back", callback_data="help:main")],
+        ]
+    )
+
+
+def _help_broadcast_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        [
+            [InlineKeyboardButton("📢 /broadcast", callback_data="help:cmd:broadcast")],
+            [InlineKeyboardButton("⚡ /active_broadcast", callback_data="help:cmd:active_broadcast")],
+            [InlineKeyboardButton("🛑 /stop", callback_data="help:cmd:stop")],
+            [InlineKeyboardButton("🔙 Back", callback_data="help:advanced")],
         ]
     )
 
@@ -112,19 +122,11 @@ def _help_command_detail_text(command: str) -> str | None:
             "When no channel is supplied, the bot shows the channel picker first."
         ),
         "broadcast": (
-            "📢 /broadcast\n\n"
-            "Start a broadcast to users.\n\n"
-            "This is an emperor-only command used to send messages to target audiences."
-        ),
-        "active_broadcast": (
-            "⚡ /active_broadcast\n\n"
-            "Broadcast to active users.\n\n"
-            "This is an emperor-only command for active-user messaging flows."
-        ),
-        "stop": (
-            "🛑 /stop\n\n"
-            "Stop an ongoing broadcast.\n\n"
-            "This is used to cancel a broadcast that is already running."
+            "📢 Broadcast Commands\n\n"
+            "Use these emperor-only commands to send, manage, and stop broadcasts.\n\n"
+            "• /broadcast - start a broadcast to users\n"
+            "• /active_broadcast - broadcast to active users\n"
+            "• /stop - stop an ongoing broadcast"
         ),
     }
     return details.get(command)
@@ -746,6 +748,11 @@ async def help_command_detail_callback(client, callback_query):
     text = _help_command_detail_text(command)
     if not text:
         await callback_query.answer("Command not found", show_alert=True)
+        return
+
+    if command == "broadcast":
+        await _replace_help_message(callback_query, text, reply_markup=_help_broadcast_keyboard())
+        await callback_query.answer()
         return
 
     await _replace_help_message(callback_query, text, reply_markup=_help_command_back_keyboard())
