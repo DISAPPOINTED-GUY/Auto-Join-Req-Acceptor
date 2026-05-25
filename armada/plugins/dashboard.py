@@ -1532,7 +1532,7 @@ async def dashboard_sync_add_callback(client, callback_query):
 	await callback_query.answer()
 
 
-@bot.on_raw_update()
+@bot.on_raw_update(group=999)
 async def dashboard_sync_requested_peer_update(client, update, users, chats):
 	from pyrogram import raw
 
@@ -1599,7 +1599,7 @@ async def dashboard_sync_requested_peer_update(client, update, users, chats):
 	)
 
 
-@bot.on_message(filters.text & filters.create(lambda _, __, message: str(getattr(message, "text", "")).strip() == "🔙 Back"))
+@bot.on_message(filters.private & filters.text & filters.create(lambda _, __, message: str(getattr(message, "text", "")).strip() == "🔙 Back"))
 async def dashboard_sync_back_message(client, message):
 	user = getattr(message, "from_user", None)
 	if not user or int(user.id) not in _SYNC_PICKER_CONTEXT:
