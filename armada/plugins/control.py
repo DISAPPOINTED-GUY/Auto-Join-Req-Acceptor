@@ -7,6 +7,7 @@ from armada.database.user_channels import get_user_channels as get_user_channels
 from armada.utils.access_gate import enforce_access
 from armada.utils.channel_utils import can_control_channel, cache_channel_title_if_missing, get_channel_name, resolve_channel
 from armada.utils.channel_reconcile import transition_channel_to_phantom
+from armada.utils.force_sub import store_pending_force_sub_command
 from armada.utils.moderation_runtime import (
 	cancel_moderation_task,
 	find_moderation_task,
@@ -288,6 +289,10 @@ async def _prompt_channel_selection(client, message, user_id: int, action: str, 
 
 
 async def _show_channel_selection(client, message, user_id: int, action: str, page: int = 1):
+	try:
+		await store_pending_force_sub_command(int(user_id), str(action), str(getattr(message, "text", "") or ""), chat_id=getattr(getattr(message, "chat", None), "id", None), message_id=getattr(message, "id", None))
+	except Exception:
+		logger.warning("failed to store selector resume state for user=%s action=%s", user_id, action, exc_info=True)
 	return await _prompt_channel_selection(client, message, user_id, action, page=page)
 
 
