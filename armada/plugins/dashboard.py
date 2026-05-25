@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from math import ceil
 
 from pyrogram.errors import MessageNotModified
+from pyrogram.handlers import MessageHandler
 from pyrogram.types import ReplyKeyboardRemove
 
 from armada.__init__ import InlineKeyboardButton, InlineKeyboardMarkup, bot, channels_collection, filters, logger
@@ -1324,6 +1325,14 @@ def _is_sync_picker_candidate_message(_, __, message) -> bool:
 		return False
 
 
+def _is_sync_picker_back_message(_, __, message) -> bool:
+	return str(getattr(message, "text", "")).strip() == "🔙 Back"
+
+
+_SYNC_PICKER_CANDIDATE_FILTER = filters.private & filters.create(_is_sync_picker_candidate_message)
+_SYNC_PICKER_BACK_FILTER = filters.private & filters.text & filters.create(_is_sync_picker_back_message)
+
+
 @bot.on_message(filters.command("dashboard"))
 async def dashboard_command(client, message):
 	logger.info(
@@ -1675,7 +1684,6 @@ async def dashboard_sync_add_callback(client, callback_query):
 
 
 
-@bot.on_message(filters.private & filters.create(_is_sync_picker_candidate_message))
 async def dashboard_sync_requested_peer_update(client, message):
 
 	user = getattr(message, "from_user", None)
@@ -1778,7 +1786,6 @@ async def dashboard_sync_requested_peer_update(client, message):
 	)
 
 
-@bot.on_message(filters.private & filters.text & filters.create(lambda _, __, message: str(getattr(message, "text", "")).strip() == "🔙 Back"))
 async def dashboard_sync_back_message(client, message):
 	user = getattr(message, "from_user", None)
 	if not user or int(user.id) not in _SYNC_PICKER_CONTEXT:
@@ -1844,3 +1851,7 @@ async def dashboard_sync_callback(client, callback_query):
 		logger.warning("[DASHBOARD] channel=%s action=sync_reconcile result=failed", channel_id, exc_info=True)
 
 	await _show_panel(callback_query, "recovering", page)
+
+
+bot.add_handler(MessageHandler(dashboard_sync_requested_peer_update, _SYNC_PICKER_CANDIDATE_FILTER))
+bot.add_handler(MessageHandler(dashboard_sync_back_message, _SYNC_PICKER_BACK_FILTER))
