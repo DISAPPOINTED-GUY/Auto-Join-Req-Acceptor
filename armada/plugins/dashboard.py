@@ -440,7 +440,7 @@ def _build_personal_page_keyboard(items: list[dict], page: int, total_pages: int
 	if nav:
 		buttons.append(nav)
 	if include_sync_all:
-		buttons.append([InlineKeyboardButton("🔄 Sync Channels", callback_data="dash:psyncall:1")])
+		buttons.append([InlineKeyboardButton("🔄 Sync Channels", callback_data="dash:sync:add")])
 	buttons.append([InlineKeyboardButton("🔙 Back", callback_data="dash:personal:root" if emperor else "close")])
 	return InlineKeyboardMarkup(buttons)
 
@@ -461,7 +461,7 @@ async def _show_personal_dashboard_message(client, message, user_id: int, page: 
 	items = await _build_personal_channels(user_id)
 	if not items:
 		text = _render_personal_dashboard_text([], page, 1, emperor=emperor)
-		await message.reply(text, reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔄 Sync Channels", callback_data="dash:psyncall:1")], [InlineKeyboardButton("🔙 Back", callback_data="dash:entry" if emperor else "close")], [InlineKeyboardButton("❌ Close", callback_data="close")]]))
+		await message.reply(text, reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔄 Sync Channels", callback_data="dash:sync:add")], [InlineKeyboardButton("🔙 Back", callback_data="dash:entry" if emperor else "close")], [InlineKeyboardButton("❌ Close", callback_data="close")]]))
 		return
 	page_items, page_num, total_pages = _paginate(items, page)
 	text = _render_personal_dashboard_text(page_items, page_num, total_pages, emperor=emperor)
@@ -475,7 +475,7 @@ async def _show_personal_dashboard_edit(callback_query, user_id: int, page: int 
 		text = _render_personal_dashboard_text([], page, 1, emperor=emperor)
 		keyboard = InlineKeyboardMarkup(
 			[
-				[InlineKeyboardButton("🔄 Sync Channels", callback_data="dash:psyncall:1")],
+				[InlineKeyboardButton("🔄 Sync Channels", callback_data="dash:sync:add")],
 				[InlineKeyboardButton("🔙 Back", callback_data="dash:entry" if emperor else "close")],
 				[InlineKeyboardButton("❌ Close", callback_data="close")],
 			]
@@ -1028,7 +1028,7 @@ async def _show_personal_root_v2(client, target, user_id: int, *, emperor: bool)
 			_render_personal_root_text(False),
 			reply_markup=InlineKeyboardMarkup(
 				[
-					[InlineKeyboardButton("🔄 Sync Channels", callback_data="dash:psyncall:1")],
+					[InlineKeyboardButton("🔄 Sync Channels", callback_data="dash:sync:add")],
 					*([[InlineKeyboardButton("🔙 Back", callback_data="dash:entry")]] if emperor else []),
 					[InlineKeyboardButton("❌ Close", callback_data="close")],
 				]
@@ -1194,8 +1194,11 @@ def _safe_int(value) -> int | None:
 def _extract_picker_response_payload(message) -> tuple[int | None, int | None, dict]:
 	action = getattr(message, "action", None)
 	requested_peer = getattr(message, "requested_peer", None)
+	requested_peers = getattr(message, "requested_peers", None)
 	peer_shared = getattr(message, "peer_shared", None)
+	peers_shared = getattr(message, "peers_shared", None)
 	chat_shared = getattr(message, "chat_shared", None)
+	chats_shared = getattr(message, "chats_shared", None)
 	service = getattr(message, "service", None)
 
 	request_id = None
@@ -1204,25 +1207,54 @@ def _extract_picker_response_payload(message) -> tuple[int | None, int | None, d
 	if peer_from_action:
 		channel_id = int(peer_from_action)
 
-	for candidate in (action, requested_peer, peer_shared, chat_shared):
+	candidates = [action, requested_peer, peer_shared, chat_shared, service]
+	for bucket in (requested_peers, peers_shared, chats_shared):
+		if isinstance(bucket, (list, tuple, set)):
+			candidates.extend(bucket)
+		elif bucket is not None:
+			candidates.append(bucket)
+	for holder in (message, action, service):
+		for attr in ("requested_peer", "requested_peers", "peer_shared", "peers_shared", "chat_shared", "chats_shared", "peer", "peers", "chat", "chats"):
+			value = getattr(holder, attr, None)
+			if isinstance(value, (list, tuple, set)):
+				candidates.extend(value)
+			elif value is not None:
+				candidates.append(value)
+
+	for candidate in candidates:
 		if request_id is None:
 			request_id = _safe_int(getattr(candidate, "button_id", None))
 		if request_id is None:
 			request_id = _safe_int(getattr(candidate, "request_id", None))
+		if request_id is None:
+			request_id = _safe_int(getattr(candidate, "id", None))
 		if channel_id is None:
 			channel_id = _safe_int(getattr(candidate, "channel_id", None))
 		if channel_id is None:
 			channel_id = _safe_int(getattr(candidate, "chat_id", None))
 		if channel_id is None:
 			channel_id = _safe_int(getattr(candidate, "peer_id", None))
+		if channel_id is None:
+			channel_id = _peer_id_from_raw_peer(getattr(candidate, "peer", None))
+		if channel_id is None:
+			channel_id = _peer_id_from_raw_peer(candidate)
 
 	debug_payload = {
 		"message_type": type(message).__name__,
+		"message_service": bool(service),
 		"action_type": type(action).__name__ if action is not None else None,
+		"action_repr": repr(action) if action is not None else None,
 		"service_type": type(service).__name__ if service is not None else None,
+		"service_repr": repr(service) if service is not None else None,
 		"requested_peer_type": type(requested_peer).__name__ if requested_peer is not None else None,
+		"requested_peers_type": type(requested_peers).__name__ if requested_peers is not None else None,
+		"requested_peers_count": len(requested_peers) if isinstance(requested_peers, (list, tuple, set)) else None,
 		"peer_shared_type": type(peer_shared).__name__ if peer_shared is not None else None,
+		"peers_shared_type": type(peers_shared).__name__ if peers_shared is not None else None,
+		"peers_shared_count": len(peers_shared) if isinstance(peers_shared, (list, tuple, set)) else None,
 		"chat_shared_type": type(chat_shared).__name__ if chat_shared is not None else None,
+		"chats_shared_type": type(chats_shared).__name__ if chats_shared is not None else None,
+		"chats_shared_count": len(chats_shared) if isinstance(chats_shared, (list, tuple, set)) else None,
 		"action_button_id": _safe_int(getattr(action, "button_id", None)),
 		"action_request_id": _safe_int(getattr(action, "request_id", None)),
 		"action_peer_id": peer_from_action,
@@ -1235,6 +1267,8 @@ def _extract_picker_response_payload(message) -> tuple[int | None, int | None, d
 		"chat_shared_button_id": _safe_int(getattr(chat_shared, "button_id", None)),
 		"chat_shared_request_id": _safe_int(getattr(chat_shared, "request_id", None)),
 		"chat_shared_chat_id": _safe_int(getattr(chat_shared, "chat_id", None)),
+		"message_request_id": _safe_int(getattr(message, "request_id", None)),
+		"message_button_id": _safe_int(getattr(message, "button_id", None)),
 	}
 	return request_id, channel_id, debug_payload
 
@@ -1255,14 +1289,19 @@ def _is_sync_picker_candidate_message(_, __, message) -> bool:
 			return False
 
 		action = getattr(message, "action", None)
+		service = getattr(message, "service", None)
 		action_name = type(action).__name__.lower() if action is not None else ""
 		candidate = any(
 			[
 				getattr(message, "requested_peer", None) is not None,
+				getattr(message, "requested_peers", None) is not None,
 				getattr(message, "peer_shared", None) is not None,
+				getattr(message, "peers_shared", None) is not None,
 				getattr(message, "chat_shared", None) is not None,
+				getattr(message, "chats_shared", None) is not None,
 				action is not None and "requested" in action_name and "peer" in action_name,
 				action is not None and "shared" in action_name and ("peer" in action_name or "chat" in action_name),
+				service is not None,
 			]
 		)
 		if not candidate:
@@ -1270,9 +1309,12 @@ def _is_sync_picker_candidate_message(_, __, message) -> bool:
 
 		request_id, channel_id, debug_payload = _extract_picker_response_payload(message)
 		logger.info(
-			"[DASHBOARD][SYNC_PICKER_DEBUG] stage=candidate user=%s active_request_id=%s extracted_request_id=%s extracted_channel_id=%s payload=%s",
+			"[DASHBOARD][SYNC_PICKER_DEBUG] stage=candidate user=%s active_request_id=%s message_service=%s action=%s action_type=%s extracted_request_id=%s extracted_channel_id=%s payload=%s",
 			int(user_id),
 			int(active_request_id),
+			bool(service),
+			action,
+			type(action),
 			request_id,
 			channel_id,
 			debug_payload,
@@ -1644,7 +1686,7 @@ async def dashboard_sync_requested_peer_update(client, message):
 	request_id, channel_id, debug_payload = _extract_picker_response_payload(message)
 	if request_id is None:
 		record = _SYNC_PICKER_CONTEXT.get(int(user_id))
-		if record and record[1] > time.time():
+		if record and record[1] > time.time() and channel_id is not None:
 			request_id = int(record[0])
 			logger.info(
 				"[DASHBOARD][SYNC_PICKER_DEBUG] stage=fallback_request_id user=%s fallback_request_id=%s payload=%s",
