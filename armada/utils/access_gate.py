@@ -2,7 +2,7 @@ from armada.__init__ import EMPERORS, logger, users_collection
 from armada.database.users import add_user
 from armada.utils.auth import is_active_user
 from armada.utils.channel_reconcile import reconcile_active_user_channels
-from armada.utils.force_sub import check_force_sub, clear_force_sub_prompt, send_force_sub_prompt
+from armada.utils.force_sub import check_force_sub, clear_force_sub_prompt, send_force_sub_prompt, store_pending_force_sub_command
 from armada.utils.command_cooldown import check_command_cooldown, clear_cooldown_notice, format_cooldown_lifted_message, publish_cooldown_notice
 
 
@@ -90,6 +90,20 @@ async def enforce_access(client, update) -> bool:
 		if await check_force_sub(client, user_id):
 			await clear_force_sub_prompt(user_id)
 			return True
+
+		if command:
+			try:
+				message = getattr(update, "message", None)
+				chat = getattr(message, "chat", None) if message else None
+				await store_pending_force_sub_command(
+					int(user_id),
+					command,
+					str(getattr(update, "text", "") or ""),
+					chat_id=getattr(chat, "id", None),
+					message_id=getattr(message, "id", None),
+				)
+			except Exception:
+				logger.warning("failed to store pending force-sub command for %s", user_id, exc_info=True)
 
 		await send_force_sub_prompt(client, update)
 		return False

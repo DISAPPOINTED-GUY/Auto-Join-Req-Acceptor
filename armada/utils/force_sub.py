@@ -9,6 +9,8 @@ from pyrogram.errors import MessageNotModified, UserNotParticipant
 _FORCE_SUB_PROMPT_WINDOW_SECONDS = 45
 _FORCE_SUB_PROMPT_INDEX_READY = False
 
+_PENDING_RESUME_COMMANDS = {"accept", "acceptall", "pause", "resume"}
+
 # Re-notify the owner if pending users grow by this many since the last notice.
 _PENDING_JUMP_THRESHOLD = 20
 
@@ -113,6 +115,71 @@ async def clear_force_sub_prompt(user_id: int) -> None:
 				"force_sub_prompt_message_id": "",
 				"force_sub_prompt_chat_id": "",
 				"force_sub_prompt_text": "",
+				"force_sub_pending_command": "",
+				"force_sub_pending_text": "",
+				"force_sub_pending_chat_id": "",
+				"force_sub_pending_message_id": "",
+			}
+		},
+		upsert=False,
+	)
+
+
+async def store_pending_force_sub_command(user_id: int, command: str, text: str, chat_id: int | None = None, message_id: int | None = None) -> None:
+	await _ensure_prompt_index()
+	command_name = str(command or "").lstrip("/").split(maxsplit=1)[0].lower()
+	if command_name not in _PENDING_RESUME_COMMANDS:
+		return
+	await async_user_state_collection.update_one(
+		{"user_id": int(user_id)},
+		{
+			"$set": {
+				"force_sub_pending_command": command_name,
+				"force_sub_pending_text": str(text or ""),
+			},
+			"$setOnInsert": {"user_id": int(user_id)},
+		},
+		upsert=True,
+	)
+	if chat_id is not None:
+		await async_user_state_collection.update_one(
+			{"user_id": int(user_id)},
+			{"$set": {"force_sub_pending_chat_id": int(chat_id)}},
+			upsert=False,
+		)
+	if message_id is not None:
+		await async_user_state_collection.update_one(
+			{"user_id": int(user_id)},
+			{"$set": {"force_sub_pending_message_id": int(message_id)}},
+			upsert=False,
+		)
+
+
+async def get_pending_force_sub_command(user_id: int) -> dict:
+	await _ensure_prompt_index()
+	doc = await async_user_state_collection.find_one(
+		{"user_id": int(user_id)},
+		{
+			"_id": 0,
+			"force_sub_pending_command": 1,
+			"force_sub_pending_text": 1,
+			"force_sub_pending_chat_id": 1,
+			"force_sub_pending_message_id": 1,
+		},
+	)
+	return doc or {}
+
+
+async def clear_pending_force_sub_command(user_id: int) -> None:
+	await _ensure_prompt_index()
+	await async_user_state_collection.update_one(
+		{"user_id": int(user_id)},
+		{
+			"$unset": {
+				"force_sub_pending_command": "",
+				"force_sub_pending_text": "",
+				"force_sub_pending_chat_id": "",
+				"force_sub_pending_message_id": "",
 			}
 		},
 		upsert=False,

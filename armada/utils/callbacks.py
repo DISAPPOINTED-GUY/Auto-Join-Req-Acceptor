@@ -115,6 +115,65 @@ async def _safe_delete_message(callback_query):
 async def _safe_send_message(client, user_id: int, text: str):
     await safe_send_message(client, user_id, text)
 
+
+class _ReplayableCommandMessage:
+    def __init__(self, client, user_id: int, chat_id: int | None, text: str):
+        self._client = client
+        self.from_user = type("User", (), {"id": int(user_id)})()
+        self.chat = type("Chat", (), {"id": int(chat_id) if chat_id is not None else int(user_id)})()
+        self.id = int(chat_id) if chat_id is not None else int(user_id)
+        self.text = str(text or "")
+        self.command = [part for part in self.text.lstrip("/").split() if part]
+
+    async def reply(self, text, reply_markup=None, **kwargs):
+        return await self._client.send_message(int(self.chat.id), text, reply_markup=reply_markup, **kwargs)
+
+    async def reply_text(self, text, reply_markup=None, **kwargs):
+        return await self.reply(text, reply_markup=reply_markup, **kwargs)
+
+    async def delete(self):
+        return None
+
+
+async def _replay_pending_control_command(client, user_id: int) -> bool:
+    try:
+        from armada.utils.force_sub import clear_pending_force_sub_command, get_pending_force_sub_command
+        from armada.plugins import control as control_plugin
+    except Exception:
+        logger.warning("failed to load pending control replay helpers for %s", user_id, exc_info=True)
+        return False
+
+    state = await get_pending_force_sub_command(int(user_id))
+    command_name = str(state.get("force_sub_pending_command") or "").lower()
+    pending_text = str(state.get("force_sub_pending_text") or "").strip()
+    if command_name not in {"accept", "acceptall", "pause", "resume"} or not pending_text:
+        return False
+
+    await clear_pending_force_sub_command(int(user_id))
+    replay_message = _ReplayableCommandMessage(
+        client,
+        int(user_id),
+        state.get("force_sub_pending_chat_id"),
+        pending_text,
+    )
+
+    handlers = {
+        "accept": control_plugin.accept_command,
+        "acceptall": control_plugin.acceptall_command,
+        "pause": control_plugin.pause_command,
+        "resume": control_plugin.resume_command,
+    }
+    handler = handlers.get(command_name)
+    if not handler:
+        return False
+
+    try:
+        await handler(client, replay_message)
+        return True
+    except Exception:
+        logger.warning("failed to replay pending control command for %s (%s)", user_id, command_name, exc_info=True)
+        return False
+
 async def _ensure_active_user(client, callback_query) -> bool:
     return await enforce_access(client, callback_query)
 
@@ -254,10 +313,10 @@ async def verify_force_sub_callback(client, callback_query):
         await _safe_send_message(
             client,
             user_id,
-            "✅ **Your channels are now resumed!**\n\n"
-            "🎉 Auto-accept is now resumed.\n\n"
+            "✅ **Access Granted**\n\n"
+            "🎉 Auto-accept and its other features are now available.\n\n"
             "⚠️ **Note:** You'll need to re-verify if you leave any of the required channels.\n\n"
-            "👉 Press /help to explore commands or use /acceptall to accept all queued join requests.",
+            
         )
         await callback_query.answer("Verified ✅")
         return
@@ -280,6 +339,7 @@ async def verify_force_sub_callback(client, callback_query):
             "⚠️ **Note:** You'll need to re-verify if you leave any of the required channels.\n\n"
             "👉 Press /help to explore commands or use /acceptall to accept all queued join requests.",
         )
+        await _replay_pending_control_command(client, user_id)
         await callback_query.answer("Verified ✅")
         return
 
