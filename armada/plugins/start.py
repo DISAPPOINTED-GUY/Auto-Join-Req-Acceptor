@@ -6,8 +6,8 @@ from armada.utils.force_sub import clear_force_sub_prompt, _get_last_prompt_stat
 from armada.utils.message_safe import safe_send_message
 from armada.resources.texts.others import START_TEXT
 from armada.utils.image_loader import send_image
+from armada.utils.formatters import safe_caption
 from armada.database.channels import get_channel, resolve_operational_invite_link
-from pyrogram.enums import ParseMode
 
 
 
@@ -240,39 +240,15 @@ async def send_start_ui(client, chat_id: int | str, text: str | None = None, rep
     if not bot.is_connected:
         logger.warning("send_start_ui: skipped send to chat=%s — bot is not connected", chat_id)
         return False
-    from armada.resources.texts.others import START_TEXT_PLAIN
-    effective_text = text if text is not None else START_TEXT_PLAIN
+    effective_text = text if text is not None else START_TEXT
     effective_markup = reply_markup if reply_markup is not None else _build_start_markup()
     try:
-        from armada.utils.entities import build_blockquote_entity, utf16_len
-        # Attempt to send START_TEXT with a real blockquote entity for the final line.
-        # Attempt to split the START_TEXT into quote portion and rest if possible.
-        # We'll look for the last paragraph and make it the blockquote.
-        parts = effective_text.split("\n\n")
-        if len(parts) > 1:
-            quote = parts[-1]
-            rest = "\n\n".join(parts[:-1])
-            # Build the caption/message and entity pointing to the quote at the end
-            full = rest + "\n\n" + quote if rest else quote
-            # offset for quote is utf16 length of rest + two newlines if rest exists
-            offset = utf16_len(rest + "\n\n") if rest else 0
-            entity = build_blockquote_entity(quote, offset=offset, collapsed=False)
-            await send_image(
-                client,
-                chat_id,
-                text=full,
-                reply_markup=effective_markup,
-                parse_mode=None,
-                caption_entities=[entity],
-                entities=[entity],
-            )
-        else:
-            await send_image(client, chat_id, text=effective_text, reply_markup=effective_markup, parse_mode=None)
+        await send_image(client, chat_id, text=safe_caption(effective_text), reply_markup=effective_markup)
         return True
     except Exception:
         # Fallback to plain text if send_image fails
         try:
-            await client.send_message(chat_id, effective_text, reply_markup=effective_markup, parse_mode=ParseMode.HTML)
+            await client.send_message(chat_id, safe_caption(effective_text), reply_markup=effective_markup)
             return True
         except Exception:
             # swallow — caller should handle logging

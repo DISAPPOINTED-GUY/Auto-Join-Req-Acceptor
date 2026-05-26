@@ -10,19 +10,7 @@ ACCESS_DENIED_TEXT = (
 
 GLOBAL_STATS_HEADER = "⌈ ⚙️ ᴀʀᴍᴀᴅᴀ ɪɴᴛᴇʀғᴀᴄᴇ ⌋\n\n"
 PERSONAL_STATS_HEADER = "⌈ 👑 ᴄᴏɴᴛʀᴏʟ ᴘᴀɴᴇʟ ⌋\n\n"
-START_TEXT = (
-    "<b>👋 Hi, I am the #1 Auto Join Request Acceptor Bot.</b>\n\n"
-    "<code>✅ I will automatically accept and manage join requests for your groups and channels.</code>\n\n"
-    "<i>“⚡ I also support high-speed pending request approval(upto 10,000/sec), channel dashboards, pause and resume controls, and more.”</i>"
-)
-
-# Plain-text variant suitable for entity-based sends (used by start UI)
-START_TEXT_PLAIN = (
-    "👋 Hi, I am the #1 Auto Join Request Acceptor Bot."\
-    "\n\n✅ I will automatically accept and manage join requests for your groups and channels."\
-    "\n\n⚡ I also support high-speed pending request approval(upto 10,000/sec), channel dashboards, pause and resume controls, and more."
-)
-
+START_TEXT = "**👋 Hi, I am the #1 Auto Join Request Acceptor Bot.**\n\n`✅ I will automatically accept and manage join requests for your groups/channels.`\n\n```__⚡I also support high-speed pending request approval (up to 10,000/sec), channel dashboards, pause/resume controls and more.__```"
 
 BOT_ADMIN_REQUIRED_TEXT = (
     "⚠️ Bot admin privileges missing. Invite Users / Add Users and Promote Members are required."
