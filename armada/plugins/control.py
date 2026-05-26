@@ -33,10 +33,10 @@ def _split_args(message) -> list[str]:
 
 def _selection_text(action: str) -> str:
 	return {
-		"accept": BTN_SELECT_CHANNEL,
-		"acceptall": BTN_SELECT_CHANNEL,
-		"pause": BTN_SELECT_CHANNEL,
-		"resume": BTN_SELECT_CHANNEL,
+		"accept": "⌈ 📢 sᴇʟᴇᴄᴛ ᴀ ᴄʜᴀɴɴᴇʟ ғᴏʀ ᴛᴀʀɢᴇᴛᴇᴅ ᴀᴄᴄᴇᴘᴛ ⌋",
+		"acceptall": "⌈ 📢 sᴇʟᴇᴄᴛ ᴀ ᴄʜᴀɴɴᴇʟ ᴛᴏ ᴀᴄᴄᴇᴘᴛ ᴀʟʟ ᴘᴇɴᴅɪɴɢ ʀᴇǫᴜᴇsᴛs ⌋",
+		"pause": "⌈ 📢 sᴇʟᴇᴄᴛ ᴀ ᴄʜᴀɴɴᴇʟ ᴛᴏ ᴘᴀᴜsᴇ ᴊᴏɪɴ ʀᴇǫᴜᴇsᴛs ⌋",
+		"resume": "⌈ 📢 sᴇʟᴇᴄᴛ ᴀ ᴄʜᴀɴɴᴇʟ ᴛᴏ ʀᴇsᴜᴍᴇ ᴊᴏɪɴ ʀᴇǫᴜᴇsᴛs ⌋",
 	}.get(action, BTN_SELECT_CHANNEL)
 
 
