@@ -636,7 +636,7 @@ async def _bot_has_promote_members(bot_client, channel_id: int) -> bool:
 	now = time.time()
 	cached = _PROMOTE_PREFLIGHT_CACHE.get(int(channel_id))
 	if cached and cached[1] > now:
-		return cached[0]
+		return bool(cached[0])
 
 	try:
 		me = await bot_client.get_me()

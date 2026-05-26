@@ -408,6 +408,20 @@ async def resolve_operational_invite_link(client, channel_id: int, *, force_refr
 		cached_invite = await get_operational_invite_link(channel_id)
 		if cached_invite:
 			return cached_invite
+	else:
+		await channels_collection.update_one(
+			{"channel_id": int(channel_id)},
+			{
+				"$unset": {
+					"operational_invite_link": "",
+					"operational_invite_link_cached_at": "",
+				},
+				"$set": {
+					"updated_at": datetime.now(timezone.utc),
+				},
+			},
+			upsert=False,
+		)
 
 	try:
 		invite = await client.create_chat_invite_link(int(channel_id), creates_join_request=False)
