@@ -30,13 +30,13 @@ async def stats_command(client, message):
         await message.reply(
             "\n".join(
                 [
-                    "📊 **ARMADA STATS**",
+                    "⌈ 📊 ᴏᴘᴇʀᴀᴛɪᴏɴᴀʟ sᴛᴀᴛs ⌋",
                     "",
-                    f"**👤 Total Users:** {int(total_stats.get('total_users', 0)):,}",
-                    f"**🌐 Total Connected:** {int(total_stats.get('connected', 0)):,}",
-                    f"**📡 Channels:** {int(total_stats.get('total_channels', 0)):,}",
+                    f"**👤 Total users:** {int(total_stats.get('total_users', 0)):,}",
+                    f"**🌐 Connected accounts:** {int(total_stats.get('connected', 0)):,}",
+                    f"**📡 Operational channels:** {int(total_stats.get('total_channels', 0)):,}",
                     f"**👥 Groups:** {int(total_stats.get('total_groups', 0)):,}",
-                    f"**⚙️ Total Request Accepted:** {int(total_stats.get('total_accepted', 0)):,}",
+                    f"**⚙️ Total accepted requests:** {int(total_stats.get('total_accepted', 0)):,}",
                 ]
             )
         )
@@ -52,6 +52,6 @@ async def stats_command(client, message):
     )
 
     await message.reply(
-        "⚙️ **ARMADA INTERFACE**\n\nChoose a stats panel below.",
+        "⌈ 📊 sᴛᴀᴛs ᴘᴀɴᴇʟ ⌋\n\nChoose an operational stats panel below.",
         reply_markup=keyboard
     )

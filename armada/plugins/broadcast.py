@@ -266,9 +266,9 @@ async def _run_broadcast(
 	try:
 		paused_state = bool((await get_broadcast_state()).get("paused", False))
 		label = {
-			"broadcast_all": "📢 All Users",
-			"broadcast_normal": "👤 Normal Users",
-			"broadcast_active": "⚡ Active Users",
+			"broadcast_all": "⌈ ⚡ ᴀʟʟ ᴜsᴇʀs ⌋",
+			"broadcast_normal": "⌈ 👤 ɴᴏʀᴍᴀʟ ᴜsᴇʀs ⌋",
+			"broadcast_active": "⌈ 🧿 ᴀᴄᴛɪᴠᴇ ᴜsᴇʀs ⌋",
 		}.get(audience_type, audience_type)
 		text = _runtime_text(label, 0, 0, int(total_targets or 0), paused_state)
 		try:
@@ -306,9 +306,9 @@ async def _run_broadcast(
 				paused = bool(s.get("paused", False))
 				total = int(s.get("total", 0) or 0)
 				label = {
-					"broadcast_all": "📢 All Users",
-					"broadcast_normal": "👤 Normal Users",
-					"broadcast_active": "⚡ Active Users",
+					"broadcast_all": "⌈ ⚡ ᴀʟʟ ᴜsᴇʀs ⌋",
+					"broadcast_normal": "⌈ 👤 ɴᴏʀᴍᴀʟ ᴜsᴇʀs ⌋",
+					"broadcast_active": "⌈ 🧿 ᴀᴄᴛɪᴠᴇ ᴜsᴇʀs ⌋",
 				}.get(audience_type, audience_type)
 				await client.edit_message_text(int(panel_msg.chat.id), int(panel_msg.id), _runtime_text(label, int(sent), int(failed), total, paused), reply_markup=_runtime_keyboard(paused))
 			except Exception:
@@ -365,14 +365,14 @@ async def _run_broadcast(
 		)
 
 		label = {
-			"broadcast_all": "📢 All Users",
-			"broadcast_normal": "👤 Normal Users",
-			"broadcast_active": "⚡ Active Users",
+			"broadcast_all": "⌈ ⚡ ᴀʟʟ ᴜsᴇʀs ⌋",
+			"broadcast_normal": "⌈ 👤 ɴᴏʀᴍᴀʟ ᴜsᴇʀs ⌋",
+			"broadcast_active": "⌈ 🧿 ᴀᴄᴛɪᴠᴇ ᴜsᴇʀs ⌋",
 		}.get(audience_type, audience_type)
 
 		try:
 			await status_message.edit_text(
-				f"📣 Broadcast completed.\n\n"
+				f"⌈ 📣 ʙʀᴏᴀᴅᴄᴀsᴛ ᴄᴏᴍᴘʟᴇᴛᴇᴅ ⌋\n\n"
 				f"🎯 Audience: {label}\n"
 				f"👥 Total targeted: {result.get('success', 0) + result.get('failed', 0)}\n"
 				f"✅ Success: {result.get('success', 0)}\n"
@@ -405,9 +405,9 @@ async def _run_broadcast(
 			runtime_str = _format_duration(secs)
 			# Finalized panel text
 			if was_cancelled:
-				final_title = "❌ BROADCAST CANCELLED"
+				final_title = "⌈ ❌ ʙʀᴏᴀᴅᴄᴀsᴛ ᴄᴀɴᴄᴇʟʟᴇᴅ ⌋"
 			else:
-				final_title = "✅ BROADCAST COMPLETED"
+				final_title = "⌈ ✅ ʙʀᴏᴀᴅᴄᴀsᴛ ᴄᴏᴍᴘʟᴇᴛᴇᴅ ⌋"
 			final_text = (
 				f"{final_title}\n\n"
 				f"📬 Delivered: {sent}\n"
@@ -449,13 +449,13 @@ async def broadcast_command(client, message):
 
 	reply = getattr(message, "reply_to_message", None)
 	if not reply:
-		await message.reply("Reply to a message with /broadcast.")
+		await message.reply("⚠️ Reply to a target message to initialize broadcast runtime.")
 		return
 
 	user_id = int(message.from_user.id)
 	await _save_broadcast_pending(user_id, reply.chat.id, reply.id)
 	await message.reply(
-		"📣 **Select Broadcast Audience:**",
+		"⌈ 📣 sᴇʟᴇᴄᴛ ʙʀᴏᴀᴅᴄᴀsᴛ ᴀᴜᴅɪᴇɴᴄᴇ ⌋",
 		reply_markup=_audience_keyboard(),
 	)
 
@@ -482,7 +482,7 @@ async def broadcast_audience_callback(client, callback_query):
 
 	pending = await _get_broadcast_pending(user_id)
 	if not pending:
-		await callback_query.answer("⚠️ Session expired. Please run /broadcast again.", show_alert=True)
+		await callback_query.answer("⚠️ Broadcast session expired. Run /broadcast again.", show_alert=True)
 		return
 
 	# Retrieve the stored reply message
@@ -493,7 +493,7 @@ async def broadcast_audience_callback(client, callback_query):
 	except Exception as e:
 		logger.warning("Could not retrieve broadcast message: %s", e)
 		try:
-			await callback_query.message.edit_text("⚠️ Could not retrieve the original message. Please run /broadcast again.")
+			await callback_query.message.edit_text("⚠️ Unable to resolve the source message. Run /broadcast again.")
 		except Exception:
 			pass
 		return
@@ -505,7 +505,7 @@ async def broadcast_audience_callback(client, callback_query):
 		await _clear_broadcast_state(user_id)
 		await callback_query.answer()
 		try:
-			await callback_query.message.edit_text("⏳ Broadcast in progress…")
+			await callback_query.message.edit_text("⏳ Broadcast runtime initializing…")
 		except Exception:
 			pass
 
@@ -563,7 +563,7 @@ async def broadcast_forward_choice_callback(client, callback_query):
 		await _save_broadcast_awaiting_target(user_id, int(chat_id), int(message_id), hide_forward)
 		await callback_query.answer()
 		try:
-			await callback_query.message.edit_text("🎯 Send the **user_id** or **@username** of the target user:")
+			await callback_query.message.edit_text("🎯 Send the target user_id or @username to initialize the broadcast runtime:")
 		except Exception:
 			pass
 		return
@@ -571,7 +571,7 @@ async def broadcast_forward_choice_callback(client, callback_query):
 	await _clear_broadcast_state(user_id)
 	await callback_query.answer()
 	try:
-		await callback_query.message.edit_text("⏳ Broadcast in progress…")
+		await callback_query.message.edit_text("⏳ Broadcast runtime initializing…")
 	except Exception:
 		pass
 
@@ -850,13 +850,13 @@ async def active_broadcast_command(client, message):
 
 	reply = getattr(message, "reply_to_message", None)
 	if not reply:
-		await message.reply("Reply to a message with /active_broadcast.")
+		await message.reply("⚠️ Reply to a target message to initialize active broadcast runtime.")
 		return
 
 	async with BROADCAST_LOCK:
 		state = await get_broadcast_state()
 		if state.get("running"):
-			await message.reply("⚠️ A broadcast is already running.")
+			await message.reply("⚠️ A broadcast session is already active.")
 			return
 		await start_broadcast()
 		LOCAL_BROADCAST_RUNNING = True
@@ -878,7 +878,7 @@ async def active_broadcast_command(client, message):
 			},
 		)
 		await message.reply(
-			f"📡 Active broadcast completed.\n\n✅ Success: {result.get('success', 0)}\n❌ Failed: {result.get('failed', 0)}"
+			f"⌈ 📡 ᴀᴄᴛɪᴠᴇ ʙʀᴏᴀᴅᴄᴀsᴛ ᴄᴏᴍᴘʟᴇᴛᴇᴅ ⌋\n\n✅ Success: {result.get('success', 0)}\n❌ Failed: {result.get('failed', 0)}"
 		)
 	finally:
 		await finish_broadcast(int(result.get("success", 0)) if "result" in locals() else 0, int(result.get("failed", 0)) if "result" in locals() else 0)

@@ -371,9 +371,9 @@ async def _wait_for_worker_admin_rights(
 def _task_text(task: ModerationTask) -> str:
 	status = "⌈ 🟡 ᴘᴀᴜsᴇᴅ ⌋" if task.paused else "⌈ 🟢 ᴀᴄᴛɪᴠᴇ ⌋"
 	if task.cancelled:
-		status = "❌ Cancelled"
+		status = "⌈ ❌ ᴄᴀɴᴄᴇʟʟᴇᴅ ⌋"
 	elif task.completed:
-		status = "✅ Completed"
+		status = "⌈ ✅ ᴄᴏᴍᴘʟᴇᴛᴇᴅ ⌋"
 	if task.error_message:
 		return (
 			f"{task.error_message}\n\n"
@@ -383,40 +383,40 @@ def _task_text(task: ModerationTask) -> str:
 	if task.mode == "acceptall":
 		if task.cancelled:
 			return (
-				f"⚡ Processing all pending requests\n\n"
+				f"⚡ Processing the pending request queue...\n\n"
 				f"📢 Channel: {task.channel_name}\n"
-				f"📦 Pending Users: {task.total}\n"
+				f"📦 Pending users: {task.total}\n"
 				f"⏱ Status: {status}"
 			)
 		if task.failed and not task.accepted and not task.completed:
 			return (
 				f"⚠️ Bulk approval failed.\n\n"
 				f"📢 Channel: {task.channel_name}\n"
-				f"📦 Pending Users: {task.total}\n"
+				f"📦 Pending users: {task.total}\n"
 				f"⏱ Status: {status}"
 			)
 		if task.completed:
 			approved_text = f"\n✅ Approved: {task.accepted}" if task.accepted else ""
 			return (
-				f"✅ Successfully approved all pending requests.\n\n"
+				f"✅ All pending requests approved successfully.\n\n"
 				f"📢 Channel: {task.channel_name}\n"
-				f"📦 Pending Users: {task.total}{approved_text}\n"
+				f"📦 Pending users: {task.total}{approved_text}\n"
 				f"⏱ Status: {status}"
 			)
 		return (
-			f"⚡ Processing all pending requests...\n\n"
+			f"⚡ Processing the pending request queue...\n\n"
 			f"📢 Channel: {task.channel_name}\n"
-			f"📦 Pending Users: {task.total}\n"
+			f"📦 Pending users: {task.total}\n"
 			f"⏱ Status: {status}"
 		)
 
 	requested = task.requested if task.requested is not None else task.total
 	remaining = max(task.total - task.accepted - task.failed, 0)
 	return (
-		f"⚡ Moderation Runtime\n\n"
+		f"⌈ ⚡ ᴍᴏᴅᴇʀᴀᴛɪᴏɴ ʀᴜɴᴛɪᴍᴇ ⌋\n\n"
 		f"📢 Channel: {task.channel_name}\n"
 		f"📦 Requested: {requested}\n"
-		f"🕒 Pending Snapshot: {task.total}\n"
+		f"🕒 Pending snapshot: {task.total}\n"
 		f"✅ Accepted: {task.accepted}\n"
 		f"⚠️ Skipped: {task.failed}\n"
 		f"📉 Remaining: {remaining}\n"

@@ -316,7 +316,7 @@ async def send_force_sub_owner_pause_notice(client, owner_id: int) -> None:
 		if notified and pending_jump < _PENDING_JUMP_THRESHOLD:
 			return
 
-		channel_block = "\n".join(channel_lines) if channel_lines else "**No channels found.❗\nPlease add the bot to a channel first⚠️\n\n In case u have added the bot already, please wait till a join requests is processed so the bot registers your channel✅**"
+		channel_block = "\n".join(channel_lines) if channel_lines else "⚠️ No operational channels detected yet. Add the bot to a channel first, then wait for a join request to register the channel."
 
 		links = await get_invite_links(client)
 		buttons = [
@@ -327,12 +327,11 @@ async def send_force_sub_owner_pause_notice(client, owner_id: int) -> None:
 		markup = InlineKeyboardMarkup(buttons)
 
 		text = (
-			"🔒 **Your Channels Are Paused**\n\n"
-			"⚠️ Please join the required channels to reactivate auto-accept.\n\n"
-			f"📋 **Your Channels:**\n{channel_block}\n\n"
-			"⏸ **Pending/paused users.** You can use /accept or /acceptall to "
-			"select and accept users from your channels.\n\n"
-			"👇 **Please join the channels below to be able to use:**"
+			"⌈ 🔒 ᴀᴄᴄᴇss ᴘᴀᴜsᴇᴅ ⌋\n\n"
+			"Join the required channels to restore auto-accept access.\n\n"
+			f"📋 Your channels:\n{channel_block}\n\n"
+			"Pending users remain queued. Use /accept or /acceptall after access is restored.\n\n"
+			"Join the channels below to continue."
 		)
 
 		await safe_send_message(client, int(owner_id), text, reply_markup=markup)
@@ -360,9 +359,9 @@ async def send_force_sub_prompt(client, update) -> bool:
 		buttons.append([InlineKeyboardButton("⌈ ✅ ɪ'ᴠᴇ ᴊᴏɪɴᴇᴅ — ᴠᴇʀɪғʏ ⌋", callback_data="verify_force_sub")])
 		markup = InlineKeyboardMarkup(buttons)
 		text = (
-			"🔒 **Access Restricted**\n\n"
-			f"📢 You must join **{count}** required channel{'s' if count != 1 else ''} to use this bot.\n\n"
-			"👇 **Join the channels below, then tap Verify:**"
+			"⌈ 🔒 ᴀᴄᴄᴇss ʀᴇsᴛʀɪᴄᴛᴇᴅ ⌋\n\n"
+			f"Join **{count}** required channel{'s' if count != 1 else ''} to restore access.\n\n"
+			"Join the channels below, then tap Verify."
 		)
 
 		if not should_send:

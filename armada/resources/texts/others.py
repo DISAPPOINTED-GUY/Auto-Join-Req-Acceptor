@@ -1,65 +1,54 @@
 # resources kept separately just for style xD
 ACCESS_LOCKED_TEXT = (
-    "⚠️ Access Locked\n\n"
-    "Add the bot to a channel or group to manage stats."
+    "⚠️ Operational access locked.\n\n"
+    "Link the bot to a channel or group to open the stats panel."
 )
 ACCESS_DENIED_TEXT = (
-    "🚫 SYSTEM ACCESS DENIED\n\n"
-    "Activate bot by adding bot to a channel and verifying."
+    "🚫 Operational access denied.\n\n"
+    "Add the bot to a channel and complete verification to continue."
 )
 
-GLOBAL_STATS_HEADER = "⚙️ ARMADA INTERFACE\n\n"
-PERSONAL_STATS_HEADER = "👑 CONTROL PANEL\n\n"
-START_TEXT = "**👋 Hi, I am Auto Join Request Acceptor Bot**\n\nI will accept Join Requests for your group/channel automatically ✅"
+GLOBAL_STATS_HEADER = "⌈ ⚙️ ᴀʀᴍᴀᴅᴀ ɪɴᴛᴇʀғᴀᴄᴇ ⌋\n\n"
+PERSONAL_STATS_HEADER = "⌈ 👑 ᴄᴏɴᴛʀᴏʟ ᴘᴀɴᴇʟ ⌋\n\n"
+START_TEXT = ""
 
 BOT_ADMIN_REQUIRED_TEXT = (
-    "Access blocked: bot needs admin privileges, Invite Users / Add Users, and Promote Members in this channel to continue."
+    "⚠️ Bot admin privileges missing. Invite Users / Add Users and Promote Members are required."
 )
-HELP_MAIN_TEXT = "⌈ 📘 ʜᴇʟᴘ ᴍᴇɴᴜ ⌋\n\nChoose a section:"
+HELP_MAIN_TEXT = "⌈ 📘 ʜᴇʟᴘ ᴘᴀɴᴇʟ ⌋\n\nChoose an operational section."
 HELP_BASIC_TEXT = (
-    "⌈ 📘 ʙᴀsɪᴄ ᴜsᴀɢᴇ ⌋\n\n"
-    "**To activate the system:**\n\n"
-    "__→ Add this bot to your channel/group__\n"
-    "**→ Make it admin (Invite Users / Add Users + Promote Members)**\n"
-    "After that:\n\n"
-    "__✔ Join requests will be auto accepted__\n\n"
-    "**⚠️ Check advanced options for more control**"
+    "⌈ 📘 ʙᴀsɪᴄ ᴏᴘᴇʀᴀᴛɪᴏɴs ⌋\n\n"
+    "**Core runtime behavior:**\n\n"
+    "__→ Join requests are processed automatically once the bot has access.__\n"
+    "**→ Use the dashboard to inspect active, paused, and recovering channels.**\n\n"
+    "**→ Use /notifications, /pause, /resume, /accept, or /acceptall to control the runtime.**"
 )
 HELP_ADVANCED_TEXT = (
-    "⌈ ⚙️ ᴀᴅᴠᴀɴᴄᴇᴅ ᴄᴏɴᴛʀᴏʟs ⌋\n\n"
-    "Take control of your channel automation system.\n\n"
-    "Moderation workers require bot admin privileges with **Invite Users / Add Users** and **Promote Members**.\n\n"
-    
+    "⌈ ⚙️ ᴀᴅᴠᴀɴᴄᴇᴅ ᴏᴘᴇʀᴀᴛɪᴏɴs ⌋\n\n"
+    "Use these commands to manage runtime access, moderation, and broadcast sessions.\n\n"
     "⌈ 📌 ᴄᴏʀᴇ ᴄᴏᴍᴍᴀɴᴅs ⌋\n\n"
     "`/stats`\n"
-    "→ View your channel and system stats\n\n"
-
+    "→ Open the operational stats panels.\n\n"
     "`/dashboard`\n"
-    "→ Open lifecycle and recovery operations dashboard\n\n"
-    
-    "`/acceptall <Select Channel>`\n"
-    "**→ Accept all pending join requests**\n\n"
-    
-    "`/accept <Select Channel>`\n"
-    "**→ Accept limited requests based on your need **\n\n"
-    
-    "`/pause <Select Channel>`\n"
-    "**→ Stop auto-accept for specific channel**\n\n"
-    
-    "`/resume <Select Channel>`\n"
-    "**→ Resume auto-accept system**\n\n"
-    
+    "→ Open channel state, recovery, and management panels.\n\n"
+    "`/acceptall <channel>`\n"
+    "→ Drain the full pending queue for a channel.\n\n"
+    "`/accept <channel> <limit>`\n"
+    "→ Process a limited batch of pending requests.\n\n"
+    "`/pause <channel>`\n"
+    "→ Suspend auto-accept for a channel.\n\n"
+    "`/resume <channel>`\n"
+    "→ Restore auto-accept for a channel.\n\n"
     "⌈ 👑 ᴇᴍᴘᴇʀᴏʀ ᴄᴏɴᴛʀᴏʟs ⌋\n\n"
     "`/broadcast`\n"
-    "**→ Send message to all users**\n\n"
-    
+    "→ Open the broadcast runtime.\n\n"
     "`/stop`\n"
-    "**→ Stop ongoing broadcast\n**"
+    "→ Stop the active broadcast session."
 )
-HELP_OTHERS_TEXT = "⌈ 📦 ᴏᴛʜᴇʀ ɪɴғᴏʀᴍᴀᴛɪᴏɴ ⌋\n\nChoose an option:"
+HELP_OTHERS_TEXT = "⌈ 📦 ᴏᴘᴇʀᴀᴛɪᴏɴᴀʟ ʀᴇғᴇʀᴇɴᴄᴇs ⌋\n\nChoose an option."
 HELP_CONTRIBUTORS_TEXT = (
-    "**[👑](https://github.com/DISAPPOINTED-GUY/CYBERLEGENDS-TELEGRAPH-CONVERTOR-BOT/raw/main/doc_2024-09-14_17-37-42.mp4) [Rishisuperyo](https://t.me/Rishi_Legit) - HE'S AN EMPEROR AND MAIN DEV OF THE BOT, THE INITIAL PLANNING WAS DONE IN 2022, BUT DUE TO CIRCUMSTANCES IT WAS DLAYED TO 2026  >:)"
+    "**[👑](https://github.com/DISAPPOINTED-GUY/CYBERLEGENDS-TELEGRAPH-CONVERTOR-BOT/raw/main/doc_2024-09-14_17-37-42.mp4) [Rishisuperyo](https://t.me/Rishi_Legit) - emperor and main developer of the bot."
 )
-HELP_SOURCE_TEXT = "**[☹️](https://github.com/DISAPPOINTED-GUY/CYBERLEGENDS-TELEGRAPH-CONVERTOR-BOT/raw/main/skibidi_toilet_69_full_episode_reverse_lAM_FCET5QQ_299_36_43.mp4) Unfortunately the source code is set to private by the Dev ☹️, However if you want bot updates you can join our network and bot updates**"
+HELP_SOURCE_TEXT = "**[☹️](https://github.com/DISAPPOINTED-GUY/CYBERLEGENDS-TELEGRAPH-CONVERTOR-BOT/raw/main/skibidi_toilet_69_full_episode_reverse_lAM_FCET5QQ_299_36_43.mp4) Source code remains private. Join the network for release updates.**"
 
 MILESTONES = [500, 1000, 2000, 5000, 10000, 20000, 50000]

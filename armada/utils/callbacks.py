@@ -98,53 +98,45 @@ def _help_command_detail_text(command: str) -> str | None:
     command = str(command or "").lower().strip()
     details = {
         "help": (
-            "📘 /help\n\n"
-            "Open the help menu and command reference.\n\n"
-            "Use this when you want a quick overview of bot features."
+            "⌈ 📘 /help ⌋\n\n"
+            "Open the operational help panel and command reference."
         ),
         "stats": (
-            "📊 /stats\n\n"
-            "View bot stats or your channel stats.\n\n"
-            "If you are an emperor, this opens the bot stats panels. Otherwise it shows your linked channel stats."
+            "⌈ 📊 /stats ⌋\n\n"
+            "Open the operational stats panels of the bot"
         ),
         "dashboard": (
-            "⚡ /dashboard\n\n"
-            "Open the lifecycle and recovery dashboard.\n\n"
-            "Use this to inspect active, paused, recovering, and ghosted channels, then sync or manage them."
+            "⌈ ⚡ /dashboard ⌋\n\n"
+            "**Manage your channels, add new channnels and syncc/recover disconnected ones."
         ),
         "notifications": (
-            "🔔 /notifications\n\n"
-            "Toggle join-request notification preferences.\n\n"
-            "Use this to turn join alerts on or off for your channels."
+            "⌈ 🔔 /notifications ⌋\n\n"
+            "Toggle join-request notifications for your linked channels."
         ),
         "acceptall": (
-            "📡 /acceptall\n\n"
-            "Accept every pending join request for a selected channel.\n\n"
-            "If no channel is provided, the bot will ask you to choose one first.\n"
-            "This command may trigger force-sub verification before it continues."
+            "⌈ 📡 /acceptall ⌋\n\n"
+            "Accepts all pending join requests for a selected channel.\n"
+            "If no channel is supplied, the picker opens first."
         ),
         "accept": (
-            "⚡ /accept\n\n"
-            "Accept a limited number of pending join requests for a selected channel.\n\n"
-            "Example: /accept 10\n"
-            "Or choose a channel first when no argument is supplied."
+            "⌈ ⚡ /accept ⌋\n\n"
+            "Process a limited batch of pending join requests.\n"
+            
         ),
         "pause": (
-            "⏸ /pause\n\n"
-            "Pause auto-accept for a channel.\n\n"
-            "When no channel is supplied, the bot shows the channel picker first."
+            "⌈ ⏸ /pause ⌋\n\n"
+            "Suspend auto-accept for a selected channel."
         ),
         "resume": (
-            "▶ /resume\n\n"
-            "Resume auto-accept for a channel.\n\n"
-            "When no channel is supplied, the bot shows the channel picker first."
+            "⌈ ▶ /resume ⌋\n\n"
+            "Restore auto-accept for a selected channel."
         ),
         "broadcast": (
-            "📢 Broadcast Commands\n\n"
-            "Use these emperor-only commands to send, manage, and stop broadcasts.\n\n"
-            "• /broadcast - start a broadcast to users\n"
-            "• /active_broadcast - broadcast to active users\n"
-            "• /stop - stop an ongoing broadcast"
+            "⌈ 📢 ʙʀᴏᴀᴅᴄᴀsᴛ ᴄᴏᴍᴍᴀɴᴅs ⌋\n\n"
+            "Use these emperor-only commands to open, manage, and stop broadcast sessions.\n\n"
+            "• /broadcast - initialize a broadcast runtime\n"
+            "• /active_broadcast - target active users\n"
+            "• /stop - stop the active broadcast session"
         ),
     }
     return details.get(command)
@@ -358,15 +350,15 @@ async def _notify_owner_for_paused_ping(client, channel_id: int, target_user_id:
         pass
 
     admin_text = (
-        f"<b>⚔️ Join Request Panel</b>\n\n"
+        f"<b>⌈ ⚔️ ᴊᴏɪɴ ʀᴇǫᴜᴇsᴛ ᴘᴀɴᴇʟ ⌋</b>\n\n"
         f"📡 <b>{channel_name}</b>\n"
         f"👤 <a href=\"tg://user?id={target_user_id}\">{user_label}</a>"
     )
 
     keyboard = InlineKeyboardMarkup(
         [
-            [InlineKeyboardButton("✅ Accept", callback_data=f"paused_admin_accept:{channel_id}:{target_user_id}")],
-            [InlineKeyboardButton("🔕 Disable Notifications", callback_data=f"paused_admin_disable:{channel_id}")],
+            [InlineKeyboardButton("⌈ ✅ ᴀᴄᴄᴇᴘᴛ ⌋", callback_data=f"paused_admin_accept:{channel_id}:{target_user_id}")],
+            [InlineKeyboardButton("⌈ 🔕 ᴅɪsᴀʙʟᴇ ɴᴏᴛɪғɪᴄᴀᴛɪᴏɴs ⌋", callback_data=f"paused_admin_disable:{channel_id}")],
         ]
     )
 
@@ -420,7 +412,7 @@ async def verify_force_sub_callback(client, callback_query):
             "⚠️ **Note:** You'll need to re-verify if you leave any of the required channels.\n\n"
             
         )
-        await callback_query.answer("Verified ✅")
+        await callback_query.answer("✅ Verification accepted.")
         return
 
     if not await is_active_user(user_id):
@@ -442,7 +434,7 @@ async def verify_force_sub_callback(client, callback_query):
         )
         
         await _replay_pending_control_command(client, user_id)
-        await callback_query.answer("Verified ✅")
+        await callback_query.answer("✅ Verification accepted.")
         return
 
     logger.info("Force-sub check failed (channels not joined) for user %d", user_id)
@@ -453,20 +445,18 @@ async def verify_force_sub_callback(client, callback_query):
         [InlineKeyboardButton(f"📢 Join {title}", url=url)]
         for title, url in links
     ]
-    fail_buttons.append([InlineKeyboardButton("✅ I've Joined — Verify", callback_data="verify_force_sub")])
+    fail_buttons.append([InlineKeyboardButton("⌈ ✅ ɪ'ᴠᴇ ᴊᴏɪɴᴇᴅ — ᴠᴇʀɪғʏ ⌋", callback_data="verify_force_sub")])
     fail_markup = InlineKeyboardMarkup(fail_buttons)
     fail_text = (
-        "❌ **Not Verified Yet**\n\n"
-        f"📢 You still need to join **{count}** channel{'s' if count != 1 else ''}.\n\n"
-        "👇 **Join the remaining channels below, then tap Verify again:**"
+        f"<b>⌈ ⚔️ ᴊᴏɪɴ ʀᴇǫᴜᴇsᴛ ᴘᴀɴᴇʟ ⌋</b>\n\n"
+        f"⚠️ Join **{count}** required channel{'s' if count != 1 else ''} to continue.\n\n"
+        "Join the remaining channels below, then tap Verify again."
     )
     try:
         await callback_query.message.edit_text(fail_text, reply_markup=fail_markup)
     except MessageNotModified:
         pass
-    except Exception:
-        pass
-    await callback_query.answer("⚠️ Please join all required channels first.", show_alert=True)
+    await callback_query.answer("⚠️ Join all required channels before verifying.", show_alert=True)
 
 
 
@@ -479,7 +469,7 @@ async def cooldown_refresh_callback(client, callback_query):
 
     refreshed = await refresh_cooldown_notice(client, callback_query.message, int(user.id))
     try:
-        await callback_query.answer("Timer refreshed" if refreshed else "Cooldown already expired", show_alert=False)
+        await callback_query.answer("🔄 Timer refreshed." if refreshed else "ℹ️ Cooldown already expired.", show_alert=False)
     except Exception:
         pass
 
@@ -512,7 +502,7 @@ async def stats_main_callback(client, callback_query):
     if await is_emperor(user_id):
         await _replace_help_message(
             callback_query,
-            "⚙️ **ARMADA INTERFACE**\n\nChoose a stats panel below.",
+            "⌈ 📊 sᴛᴀᴛs ᴘᴀɴᴇʟ ⌋\n\nChoose an operational stats panel below.",
             reply_markup=_stats_emperor_options_keyboard(),
         )
         await callback_query.answer()
@@ -697,7 +687,7 @@ async def stats_channel_callback(client, callback_query):
     )
 
     if not channel_data:
-        await callback_query.answer("Channel not found.", show_alert=True)
+        await callback_query.answer("⚠️ Operational channel not found.", show_alert=True)
         return
 
     back_callback = "stats:personal" if await is_emperor(user_id) else "stats"

@@ -8,19 +8,19 @@ def _parse_channel_ref(input_str) -> int | str:
 
 	text = str(input_str or "").strip()
 	if not text:
-		raise ValueError("Invalid channel input")
+		raise ValueError("⚠️ Invalid operational channel.")
 
 	text_no_space = text.strip()
 	if text_no_space.lstrip("-").isdigit():
 		try:
 			return int(text_no_space)
 		except (TypeError, ValueError):
-			raise ValueError("Invalid channel input")
+			raise ValueError("⚠️ Invalid operational channel.")
 
 	if text_no_space.startswith("@"):
 		username = text_no_space[1:].strip()
 		if not username:
-			raise ValueError("Invalid channel input")
+			raise ValueError("⚠️ Invalid operational channel.")
 		return username
 
 	lowered = text_no_space.lower()
@@ -29,23 +29,23 @@ def _parse_channel_ref(input_str) -> int | str:
 		after = text_no_space[idx + len("t.me/"):]
 		after = after.split("?", 1)[0].split("#", 1)[0].strip("/")
 		if not after:
-			raise ValueError("Invalid channel input")
+			raise ValueError("⚠️ Invalid operational channel.")
 		if after.startswith("+"):
 			invite = after[1:].strip("/")
 			if not invite:
-				raise ValueError("Invalid channel input")
+				raise ValueError("⚠️ Invalid operational channel.")
 			return f"+{invite}"
 		if after.startswith("joinchat/"):
 			invite = after[len("joinchat/"):].strip("/")
 			if not invite:
-				raise ValueError("Invalid channel input")
+				raise ValueError("⚠️ Invalid operational channel.")
 			return f"+{invite}"
 		username = after.split("/", 1)[0].strip()
 		if not username:
-			raise ValueError("Invalid channel input")
+			raise ValueError("⚠️ Invalid operational channel.")
 		return username
 
-	raise ValueError("Invalid channel input")
+	raise ValueError("⚠️ Invalid operational channel.")
 
 
 def classify_channel(member_count) -> str:

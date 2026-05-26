@@ -281,7 +281,7 @@ async def _get_normalized_user_channels(client, user_id: int) -> list[dict]:
 async def _prompt_channel_selection(client, message, user_id: int, action: str, page: int = 1):
 	channels = await _get_normalized_user_channels(client, user_id)
 	if not channels:
-		await message.reply("**No channels found.❗\nPlease add the bot to a channel first⚠️\n\n In case u have added the bot already, please wait till a join requests is processed so the bot registers your channel✅**")
+		await message.reply("⚠️ No operational channels detected. Add the bot to a channel first, then retry after join requests begin.")
 		return None
 
 	keyboard = build_channel_keyboard(channels, action, page=page)
@@ -300,7 +300,7 @@ async def _show_channel_selection(client, message, user_id: int, action: str, pa
 async def _refresh_channel_selection(client, callback_query, user_id: int, action: str, page: int):
 	channels = await _get_normalized_user_channels(client, user_id)
 	if not channels:
-		await _safe_update_message(client, callback_query.message, "No channels found.")
+		await _safe_update_message(client, callback_query.message, "⚠️ No operational channels detected.")
 		return None
 
 	keyboard = build_channel_keyboard(channels, action, page=page)
@@ -318,13 +318,13 @@ async def _resolve_target_channel(client, message, channel_input: str | None) ->
 		if len(channels) == 1:
 			channel_input = str(channels[0]["channel_id"])
 		else:
-			await message.reply("Specify channel")
+			await message.reply("⚠️ Specify a valid operational channel.")
 			return None
 
 	try:
 		channel_id = await resolve_channel(client, channel_input)
 	except ValueError:
-		await message.reply("Invalid channel")
+		await message.reply("⚠️ Invalid operational channel.")
 		return None
 
 	allowed, reason = await can_control_channel(int(user.id), int(channel_id))
@@ -425,13 +425,13 @@ async def _notifications_enabled_for_user(client, user_id: int) -> bool:
 async def _launch_moderation_task(client, message, user_id: int, channel_id: int, channel_name: str, mode: str, requested: int | None = None, bulk: bool = False):
 	existing = await find_moderation_task(user_id=int(user_id), channel_id=int(channel_id))
 	if existing:
-		await message.reply("⚠️ A moderation task is already running for this channel.")
+		await message.reply("⚠️ A moderation runtime session is already active for this channel.")
 		return None
 
 	if bulk:
-		status_message = await message.reply("⚡ Processing all pending requests...")
+		status_message = await message.reply("⚡ Draining the pending request queue...")
 	else:
-		status_message = await message.reply("⚡ Preparing moderation task...")
+		status_message = await message.reply("⚡ Preparing moderation runtime...")
 	task = await start_moderation_task(
 		client,
 		user_id=int(user_id),
@@ -465,14 +465,14 @@ async def notifications_command(client, message):
 	if not enabled:
 		keyboard = InlineKeyboardMarkup([[InlineKeyboardButton("⌈ 🔔 ɴᴏᴛɪғɪᴄᴀᴛɪᴏɴs ⌋", callback_data="notif_on")]])
 		await message.reply(
-			"**🔕 Notifications are currently disabled.**\n\n_Enable them to receive join request alerts._",
+			"🔕 Notification runtime is disabled.\n\nEnable it to receive join-request alerts.",
 			reply_markup=keyboard,
 		)
 		return
 
 	# Notifications currently enabled for all channels -> offer to turn them off
 	keyboard = InlineKeyboardMarkup([[InlineKeyboardButton("⌈ 🔔 ɴᴏᴛɪғɪᴄᴀᴛɪᴏɴs ⌋", callback_data="notif_off")]])
-	await message.reply("**🔔 Notifications are currently enabled.**", reply_markup=keyboard)
+	await message.reply("🔔 Notification runtime is enabled.", reply_markup=keyboard)
 
 
 @bot.on_callback_query(filters.regex(r"^(?:nav_)?(accept|acceptall|pause|resume):-?\d+$"))
@@ -505,7 +505,7 @@ async def control_channel_callback(client, callback_query):
 
 	allowed, _reason = await can_control_channel(int(user.id), channel_id)
 	if not allowed:
-		await callback_query.answer("Unauthorized", show_alert=True)
+		await callback_query.answer("🚫 Unauthorized operation.", show_alert=True)
 		return
 
 	channels = await _get_normalized_user_channels(client, int(user.id))
@@ -523,8 +523,8 @@ async def control_channel_callback(client, callback_query):
 			await _safe_update_message(
 				client,
 				callback_query.message,
-				"⚠ All moderation workers are temporarily rate-limited.\n\n"
-				f"⏳ Retry available in: {max(1, int(retry_after))} seconds",
+				"⚠️ All moderation workers are temporarily rate-limited.\n\n"
+				f"⏳ Retry available in {max(1, int(retry_after))} seconds.",
 			)
 			await callback_query.answer()
 			return
@@ -532,7 +532,7 @@ async def control_channel_callback(client, callback_query):
 			await _safe_update_message(
 				client,
 				callback_query.message,
-				"⚠ Moderation worker is currently unavailable.",
+				"⚠️ Moderation worker is currently unavailable.",
 			)
 			await callback_query.answer()
 			return
@@ -541,7 +541,7 @@ async def control_channel_callback(client, callback_query):
 		updated_message = await _safe_update_message(
 			client,
 			callback_query.message,
-			f"⚡ How many users do you want to accept?\n\n📦 Pending Users: {pending_count}",
+			f"⚡ Specify how many users to accept.\n\n📦 Pending users: {pending_count}",
 		)
 		if updated_message is None:
 			updated_message = callback_query.message
@@ -642,7 +642,7 @@ async def accept_count_message(client, message):
 		if requested <= 0:
 			raise ValueError
 	except Exception:
-		await message.reply("Invalid number.")
+		await message.reply("⚠️ Invalid quantity detected.")
 		return
 
 	channel_id = state.get("selected_channel_id")
@@ -704,12 +704,12 @@ async def pause_command(client, message):
 		)
 		return
 	if current == "paused":
-		await message.reply(f"**{channel_name}: is already paused⛔**", reply_markup=close_kb)
+		await message.reply(f"⌈ 🟡 ᴘᴀᴜsᴇᴅ ⌋ {channel_name} is already paused.", reply_markup=close_kb)
 		return
 
 	await set_channel_status(user_id, channel_id, "paused")
 	logger.info("[CONTROL] user=%s channel=%s action=pause result=success", user_id, channel_id)
-	await message.reply(f"**{channel_name}: is now paused⛔**", reply_markup=close_kb)
+	await message.reply(f"⌈ 🟡 ᴘᴀᴜsᴇᴅ ⌋ {channel_name} is now paused.", reply_markup=close_kb)
 
 
 @bot.on_message(filters.command("resume"))
@@ -751,12 +751,12 @@ async def resume_command(client, message):
 		)
 		return
 	if current == "active":
-		await message.reply(f"**{channel_name}: is already active✅**", reply_markup=close_kb)
+		await message.reply(f"⌈ 🟢 ᴀᴄᴛɪᴠᴇ ⌋ {channel_name} is already active.", reply_markup=close_kb)
 		return
 
 	await set_channel_status(user_id, channel_id, "active")
 	logger.info("[CONTROL] user=%s channel=%s action=resume result=success", user_id, channel_id)
-	await message.reply(f"**{channel_name}: is now resumed✅**", reply_markup=close_kb)
+	await message.reply(f"⌈ 🟢 ᴀᴄᴛɪᴠᴇ ⌋ {channel_name} is now resumed.\n\nJoin requests from this point forward will be accepted automatically.", reply_markup=close_kb)
 
 
 @bot.on_message(filters.command("acceptall"))
@@ -818,21 +818,21 @@ async def accept_command(client, message):
 		if args[0].lstrip("-").isdigit():
 			num_str = args[0]
 		else:
-			await message.reply("Invalid format")
+			await message.reply("⚠️ Invalid command format detected.")
 			return
 	elif len(args) == 2:
 		channel_input = args[0]
 		num_str = args[1]
 	else:
-		await message.reply("Invalid format")
+		await message.reply("⚠️ Invalid command format detected.")
 		return
 
 	if not num_str or not num_str.lstrip("-").isdigit():
-		await message.reply("Invalid format")
+		await message.reply("⚠️ Invalid command format detected.")
 		return
 	limit = int(num_str)
 	if limit <= 0:
-		await message.reply("Invalid format")
+		await message.reply("⚠️ Invalid command format detected.")
 		return
 
 	resolved = await _resolve_target_channel(client, message, channel_input)
@@ -869,7 +869,7 @@ async def moderation_runtime_callback(client, callback_query):
 
 	task = await get_moderation_task(task_id)
 	if not task or task.task_id != task_id:
-		await callback_query.answer("⚠️ Moderation task is no longer running.", show_alert=True)
+		await callback_query.answer("⚠️ Moderation runtime is no longer active.", show_alert=True)
 		return
 
 	if int(task.user_id) != int(user.id) and int(user.id) not in {int(task.user_id)}:
@@ -882,19 +882,19 @@ async def moderation_runtime_callback(client, callback_query):
 		updated = await pause_moderation_task(task_id)
 		if updated:
 			await _safe_update_message(client, callback_query.message, task_summary_text(updated), reply_markup=task_controls(task_id, paused=True))
-			await callback_query.answer("⏸ Moderation paused.")
+			await callback_query.answer("⌈ 🟡 ᴘᴀᴜsᴇᴅ ⌋ Moderation runtime paused.")
 			return
 	elif action == "resume":
 		updated = await resume_moderation_task(task_id)
 		if updated:
 			await _safe_update_message(client, callback_query.message, task_summary_text(updated), reply_markup=task_controls(task_id, paused=False))
-			await callback_query.answer("▶ Moderation resumed.")
+			await callback_query.answer("⌈ 🟢 ᴀᴄᴛɪᴠᴇ ⌋ Moderation runtime resumed.")
 			return
 	elif action == "cancel":
 		updated = await cancel_moderation_task(task_id)
 		if updated:
 			await _safe_update_message(client, callback_query.message, task_summary_text(updated), reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton(BTN_CLOSE, callback_data="close")]]))
-			await callback_query.answer("❌ Moderation cancelled.")
+			await callback_query.answer("⌈ ❌ ᴄᴀɴᴄᴇʟʟᴇᴅ ⌋ Moderation runtime cancelled.")
 			return
 
 	await callback_query.answer()

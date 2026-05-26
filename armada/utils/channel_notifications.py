@@ -76,14 +76,13 @@ def _build_operational_notice_text(channel_name: str, *, restoration: bool) -> s
 	channel_display_name = str(channel_name or "this channel/group").strip() or "this channel/group"
 	if restoration:
 		return (
-			f"🎉 **Bot Restored**🎉\n\n"
-			f"The bot was added back to **{channel_display_name}**✅\n\n"
-			"🤖 Join requests will be handled automatically ⚡"
+			f"⌈ ⚡ ʙᴏᴛ ʀᴇsᴛᴏʀᴇᴅ ⌋\n\n"
+			f"The bot was added back to **{channel_display_name}**.\n\n"
+			"Join requests will now be processed automatically."
 		)
 	return (
-		"🎉 **Auto-Accept System Activated!** 🎉\n\n"
-		" 🤖 Join requests will be handled automatically ⚡\n\n"
-		"💡 Use Help Menu:\n/help - **To explore all features**"
+		"⌈ ⚡ ᴀᴄᴛɪᴠᴀᴛɪᴏɴ ᴄᴏᴍᴘʟᴇᴛᴇ ⌋\n\n"
+		"Join requests will now be processed automatically."
 	)
 
 

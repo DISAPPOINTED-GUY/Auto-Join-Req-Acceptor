@@ -52,7 +52,7 @@ async def log_channel_initial(
 
 		await _send_log_message(
 			client,
-			"📡 NEW CHANNEL DETECTED\n\n"
+			"⌈ 📡 ɴᴇᴡ ᴄʜᴀɴɴᴇʟ ᴅᴇᴛᴇᴄᴛᴇᴅ ⌋\n\n"
 			f"👤 Owner: {int(owner_id)}\n"
 			f"🔗 {channel_link}\n"
 			f"👥 Members: {int(member_count):,}\n"
@@ -117,7 +117,7 @@ async def check_and_log_milestone(client, user_id, channel_id, accepted_count: i
 
 		await _send_log_message(
 			client,
-			"🚀 Milestone Reached\n\n"
+			"⌈ 🚀 ᴍɪʟᴇsᴛᴏɴᴇ ʀᴇᴀᴄʜᴇᴅ ⌋\n\n"
 			f"📡 Channel: {channel_title}\n"
 			f"🆔 ID: {int(channel_id)}\n"
 			f"👥 Total Accepted: {int(accepted_count):,}\n"
