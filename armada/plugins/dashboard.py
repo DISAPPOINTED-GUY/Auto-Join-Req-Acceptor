@@ -121,7 +121,7 @@ def _build_panel_nav_keyboard(panel: str, page: int, total_pages: int, *, includ
 	if nav:
 		buttons.append(nav)
 	if include_main:
-		buttons.append([InlineKeyboardButton("⌈ ʙᴀᴄᴋ ⌋", callback_data="dash:entry")])
+		buttons.append([InlineKeyboardButton("⌈ 🔙 ʙᴀᴄᴋ ⌋", callback_data="dash:entry")])
 	return InlineKeyboardMarkup(buttons)
 
 
@@ -195,7 +195,7 @@ def _build_personal_nav_keyboard(page: int, total_pages: int) -> InlineKeyboardM
 		nav.append(InlineKeyboardButton("➡️", callback_data=f"dash:personal:{page + 1}"))
 	if nav:
 		buttons.append(nav)
-	buttons.append([InlineKeyboardButton("🔙 Back", callback_data="dash:entry")])
+	buttons.append([InlineKeyboardButton("⌈ 🔙 ʙᴀᴄᴋ ⌋", callback_data="dash:entry")])
 	return InlineKeyboardMarkup(buttons)
 
 
@@ -247,7 +247,7 @@ def _root_dashboard_text(has_channels: bool) -> str:
 		return (
 			"⚡ No Channels Found\n\n"
 			"Add the bot to your channel first.\n\n"
-			"Then use Sync / Add Channel to connect it automatically."
+			"Then use ⌈ 🔄 sʏɴᴄ / ➕ ᴀᴅᴅ ᴄʜᴀɴɴᴇʟ ⌋ to connect it automatically."
 		)
 	return "⚡ Dashboard\n\nManage your channels and auto join requests from here."
 
@@ -255,9 +255,9 @@ def _root_dashboard_text(has_channels: bool) -> str:
 def _channel_status_menu_text() -> str:
 	return (
 		"⚡ Channel Status\n\n"
-		"🟢 Active\n"
+		"⌈ 🟢 ᴀᴄᴛɪᴠᴇ ⌋\n"
 		"Auto join requests are currently running normally.\n\n"
-		"🟡 Paused\n"
+		"⌈ 🟡 ᴘᴀᴜsᴇᴅ ⌋\n"
 		"Join requests are temporarily paused while keeping the pending queue preserved."
 	)
 
@@ -265,9 +265,9 @@ def _channel_status_menu_text() -> str:
 def _channel_recovery_menu_text() -> str:
 	return (
 		"⚡ Channel Recovery\n\n"
-		"⚠️ Recovering\n"
+		"⌈ ⚠️ ʀᴇᴄᴏᴠᴇʀɪɴɢ ⌋\n"
 		"Channels that may work again after syncing.\n\n"
-		"🔴 Dead\n"
+		"⌈ 🔴 ᴅᴇᴀᴅ ⌋\n"
 		"Channels where the bot can no longer access the channel."
 	)
 
@@ -275,9 +275,9 @@ def _channel_recovery_menu_text() -> str:
 def _build_channel_status_menu_keyboard() -> InlineKeyboardMarkup:
 	return InlineKeyboardMarkup(
 		[
-			[InlineKeyboardButton("🟢 Active", callback_data="dash:cat:active:1")],
-			[InlineKeyboardButton("🟡 Paused", callback_data="dash:cat:paused:1")],
-			[InlineKeyboardButton("🔙 Back", callback_data="dash:entry")],
+			[InlineKeyboardButton("⌈ 🟢 ᴀᴄᴛɪᴠᴇ ⌋", callback_data="dash:cat:active:1")],
+			[InlineKeyboardButton("⌈ 🟡 ᴘᴀᴜsᴇᴅ ⌋", callback_data="dash:cat:paused:1")],
+			[InlineKeyboardButton("⌈ 🔙 ʙᴀᴄᴋ ⌋", callback_data="dash:entry")],
 		]
 	)
 
@@ -285,9 +285,9 @@ def _build_channel_status_menu_keyboard() -> InlineKeyboardMarkup:
 def _build_channel_recovery_menu_keyboard() -> InlineKeyboardMarkup:
 	return InlineKeyboardMarkup(
 		[
-			[InlineKeyboardButton("⚠️ Recovering", callback_data="dash:cat:phantom:1")],
-			[InlineKeyboardButton("🔴 Dead", callback_data="dash:cat:ghosted:1")],
-			[InlineKeyboardButton("🔙 Back", callback_data="dash:entry")],
+			[InlineKeyboardButton("⌈ ⚠️ ʀᴇᴄᴏᴠᴇʀɪɴɢ ⌋", callback_data="dash:cat:phantom:1")],
+			[InlineKeyboardButton("⌈ 🔴 ᴅᴇᴀᴅ ⌋", callback_data="dash:cat:ghosted:1")],
+			[InlineKeyboardButton("⌈ 🔙 ʙᴀᴄᴋ ⌋", callback_data="dash:entry")],
 		]
 	)
 
@@ -440,19 +440,19 @@ def _build_personal_page_keyboard(items: list[dict], page: int, total_pages: int
 	if nav:
 		buttons.append(nav)
 	if include_sync_all:
-		buttons.append([InlineKeyboardButton("🔄 Sync Channels", callback_data="dash:psyncall:1")])
-	buttons.append([InlineKeyboardButton("🔙 Back", callback_data="dash:personal:root" if emperor else "close")])
+		buttons.append([InlineKeyboardButton("⌈ 🔄 sʏɴᴄ ᴄʜᴀɴɴᴇʟs ⌋", callback_data="dash:psyncall:1")])
+	buttons.append([InlineKeyboardButton("⌈ 🔙 ʙᴀᴄᴋ ⌋", callback_data="dash:personal:root" if emperor else "close")])
 	return InlineKeyboardMarkup(buttons)
 
 
 def _build_manage_keyboard(channel_id: int, page: int) -> InlineKeyboardMarkup:
 	return InlineKeyboardMarkup(
 		[
-			[InlineKeyboardButton("⚡ Accept Pending", callback_data=f"accept:{channel_id}")],
-			[InlineKeyboardButton("📡 Accept All", callback_data=f"acceptall:{channel_id}")],
-			[InlineKeyboardButton("⏸ Pause", callback_data=f"pause:{channel_id}")],
-			[InlineKeyboardButton("▶ Resume", callback_data=f"resume:{channel_id}")],
-			[InlineKeyboardButton("🔙 Back", callback_data=f"dash:personal:{page}")],
+			[InlineKeyboardButton("⌈ ⚡ ᴀᴄᴄᴇᴘᴛ ⌋", callback_data=f"accept:{channel_id}")],
+			[InlineKeyboardButton("⌈ 📡 ᴀᴄᴄᴇᴘᴛ ᴀʟʟ ⌋", callback_data=f"acceptall:{channel_id}")],
+			[InlineKeyboardButton("⌈ ⏸ ᴘᴀᴜsᴇ ⌋", callback_data=f"pause:{channel_id}")],
+			[InlineKeyboardButton("⌈ ▶ ʀᴇsᴜᴍᴇ ⌋", callback_data=f"resume:{channel_id}")],
+			[InlineKeyboardButton("⌈ 🔙 ʙᴀᴄᴋ ⌋", callback_data=f"dash:personal:{page}")],
 		]
 	)
 
@@ -902,9 +902,9 @@ def _build_personal_list_keyboard(category: str, page_items: list[dict], page: i
 	if nav:
 		buttons.append(nav)
 	if emperor:
-		buttons.append([InlineKeyboardButton("🔙 Back", callback_data="dash:personal:root")])
+		buttons.append([InlineKeyboardButton("⌈ 🔙 ʙᴀᴄᴋ ⌋", callback_data="dash:personal:root")])
 	else:
-		buttons.append([InlineKeyboardButton("🔙 Back", callback_data="dash:entry")])
+		buttons.append([InlineKeyboardButton("⌈ 🔙 ʙᴀᴄᴋ ⌋", callback_data="dash:entry")])
 	return InlineKeyboardMarkup(buttons)
 
 
@@ -913,20 +913,20 @@ def _render_personal_list_text(category: str, page_items: list[dict], page: int,
 	category_icon = _personal_category_icon(category)
 	if not page_items:
 		if str(category).lower() == ACTIVE_STATE:
-			return "🟢 Active Channels\n\nThese channels are currently handling join requests normally."
+			return "⌈ 🟢 ᴀᴄᴛɪᴠᴇ ᴄʜᴀɴɴᴇʟs ⌋\n\nThese channels are currently handling join requests normally."
 		if str(category).lower() == "paused":
-			return "🟡 Paused Channels\n\nThese channels are temporarily paused while keeping the pending queue preserved."
+			return "⌈ 🟡 ᴘᴀᴜsᴇᴅ ᴄʜᴀɴɴᴇʟs ⌋\n\nThese channels are temporarily paused while keeping the pending queue preserved."
 		if str(category).lower() == PHANTOM_STATE:
-			return "⚠️ Recovering Channels\n\nThese channels need to be checked again before they can return to normal status."
-		return "🔴 Dead Channels\n\nThese channels need to be reconnected before they can return to normal status."
+			return "⌈ ⚠️ ʀᴇᴄᴏᴠᴇʀɪɴɢ ᴄʜᴀɴɴᴇʟs ⌋\n\nThese channels need to be checked again before they can return to normal status."
+		return "⌈ 🔴 ᴅᴇᴀᴅ ᴄʜᴀɴɴᴇʟs ⌋\n\nThese channels need to be reconnected before they can return to normal status."
 
 	if str(category).lower() == ACTIVE_STATE:
-		return "🟢 Active Channels\n\nThese channels are currently handling join requests normally."
+		return "⌈ 🟢 ᴀᴄᴛɪᴠᴇ ᴄʜᴀɴɴᴇʟs ⌋\n\nThese channels are currently handling join requests normally."
 	if str(category).lower() == "paused":
-		return "🟡 Paused Channels\n\nThese channels are temporarily paused while keeping the pending queue preserved."
+		return "⌈ 🟡 ᴘᴀᴜsᴇᴅ ᴄʜᴀɴɴᴇʟs ⌋\n\nThese channels are temporarily paused while keeping the pending queue preserved."
 	if str(category).lower() == PHANTOM_STATE:
-		return "⚠️ Recovering Channels\n\nThese channels need to be checked again before they can return to normal status."
-	return "🔴 Dead Channels\n\nThese channels need to be reconnected before they can return to normal status."
+		return "⌈ ⚠️ ʀᴇᴄᴏᴠᴇʀɪɴɢ ᴄʜᴀɴɴᴇʟs ⌋\n\nThese channels need to be checked again before they can return to normal status."
+	return "⌈ 🔴 ᴅᴇᴀᴅ ᴄʜᴀɴɴᴇʟs ⌋\n\nThese channels need to be reconnected before they can return to normal status."
 
 
 def _build_personal_detail_keyboard(item: dict, page: int, category: str, emperor: bool) -> InlineKeyboardMarkup:
@@ -935,11 +935,11 @@ def _build_personal_detail_keyboard(item: dict, page: int, category: str, empero
 	state = str(item.get("state") or ACTIVE_STATE).lower()
 	channel_id = int(item.get("channel_id"))
 	if state in {PHANTOM_STATE, GHOSTED_STATE}:
-		buttons.append([InlineKeyboardButton("🔄 Sync Channel", callback_data=f"dash:syncitem:{channel_id}:{category}:{page}")])
+		buttons.append([InlineKeyboardButton("⌈ 🔄 sʏɴᴄ ᴄʜᴀɴɴᴇʟ ⌋", callback_data=f"dash:syncitem:{channel_id}:{category}:{page}")])
 	else:
-		buttons.append([InlineKeyboardButton("⚙️ Manage", callback_data=f"dash:manage:{channel_id}:{category}:{page}")])
+		buttons.append([InlineKeyboardButton("⌈ ⚙️ ᴍᴀɴᴀɢᴇ ⌋", callback_data=f"dash:manage:{channel_id}:{category}:{page}")])
 
-	buttons.append([InlineKeyboardButton("🔙 Back", callback_data=f"dash:cat:{category}:{page}")])
+	buttons.append([InlineKeyboardButton("⌈ 🔙 ʙᴀᴄᴋ ⌋", callback_data=f"dash:cat:{category}:{page}")])
 	return InlineKeyboardMarkup(buttons)
 
 
@@ -965,17 +965,17 @@ def _render_personal_detail_text(item: dict) -> str:
 def _build_personal_manage_keyboard(item: dict, page: int, category: str, emperor: bool) -> InlineKeyboardMarkup:
 	channel_id = int(item.get("channel_id"))
 	buttons = [
-		[InlineKeyboardButton("⚡ Accept Pending", callback_data=f"accept:{channel_id}")],
-		[InlineKeyboardButton("📡 Accept All", callback_data=f"acceptall:{channel_id}")],
-		[InlineKeyboardButton("⏸ Pause", callback_data=f"pause:{channel_id}")],
-		[InlineKeyboardButton("▶ Resume", callback_data=f"resume:{channel_id}")],
-		[InlineKeyboardButton("🔙 Back", callback_data=f"dash:item:{category}:{channel_id}:{page}")],
+		[InlineKeyboardButton("⌈ ⚡ ᴀᴄᴄᴇᴘᴛ ⌋", callback_data=f"accept:{channel_id}")],
+		[InlineKeyboardButton("⌈ 📡 ᴀᴄᴄᴇᴘᴛ ᴀʟʟ ⌋", callback_data=f"acceptall:{channel_id}")],
+		[InlineKeyboardButton("⌈ ⏸ ᴘᴀᴜsᴇ ⌋", callback_data=f"pause:{channel_id}")],
+		[InlineKeyboardButton("⌈ ▶ ʀᴇsᴜᴍᴇ ⌋", callback_data=f"resume:{channel_id}")],
+		[InlineKeyboardButton("⌈ 🔙 ʙᴀᴄᴋ ⌋", callback_data=f"dash:item:{category}:{channel_id}:{page}")],
 	]
 	return InlineKeyboardMarkup(buttons)
 
 
 def _render_personal_manage_text(item: dict) -> str:
-	return f"⚙️ Manage **{str(item.get('name') or 'Channel').strip() or 'Channel'}**"
+	return f"⌈ ⚙️ ᴍᴀɴᴀɢᴇ ᴄʜᴀɴɴᴇʟ ⌋ **{str(item.get('name') or 'Channel').strip() or 'Channel'}**"
 
 async def _sync_personal_channel_v2(client, user_id: int, item: dict) -> tuple[bool, str]:
 	channel_id = int(item.get("channel_id"))
@@ -1514,7 +1514,7 @@ async def dashboard_personal_sync_item_callback(client, callback_query):
 		await _safe_edit(
 			callback_query,
 			f"✅ Channel Recovered\n\n📢 {item.get('name') or 'Channel'}\n\nThe channel is working normally again and has been restored automatically.",
-			reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⚙️ Manage", callback_data=f"dash:manage:{channel_id}:{category}:{page_num}")], [InlineKeyboardButton("🔙 Back", callback_data=f"dash:cat:{category}:{page_num}")]]),
+			reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⌈ ⚙️ ᴍᴀɴᴀɢᴇ ⌋", callback_data=f"dash:manage:{channel_id}:{category}:{page_num}")], [InlineKeyboardButton("⌈ 🔙 ʙᴀᴄᴋ ⌋", callback_data=f"dash:cat:{category}:{page_num}")]]),
 		)
 		await callback_query.answer("Synchronized")
 		return
@@ -1522,7 +1522,7 @@ async def dashboard_personal_sync_item_callback(client, callback_query):
 	await _safe_edit(
 		callback_query,
 		reply_text or "❌ Sync Failed\n\nThe bot could not fully access this channel.\n\nPlease:\n• check bot permissions\n• make sure the bot is still added\n• re-add the bot if needed",
-		reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔄 Try Again", callback_data=f"dash:syncitem:{channel_id}:{category}:{page_num}")], [InlineKeyboardButton("🔙 Back", callback_data=f"dash:item:{category}:{channel_id}:{page_num}")]]),
+		reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⌈ 🔄 ᴛʀʏ ᴀɢᴀɪɴ ⌋", callback_data=f"dash:syncitem:{channel_id}:{category}:{page_num}")], [InlineKeyboardButton("⌈ 🔙 ʙᴀᴄᴋ ⌋", callback_data=f"dash:item:{category}:{channel_id}:{page_num}")]]),
 	)
 	await callback_query.answer()
 
@@ -1559,11 +1559,11 @@ async def dashboard_personal_root_sync_callback(client, callback_query):
 		success, reply_text = False, "❌ Unable to Sync Channel\n\nThe bot could not fully access this channel.\n\nPlease:\n• check bot permissions\n• make sure the bot is still added\n• re-add the bot if needed"
 
 	if success:
-		await _safe_edit(callback_query, f"✅ Channel Recovered\n\n📢 {item.get('name') or 'Channel'}\n\nThe channel is working normally again and has been restored automatically.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⚙️ Manage", callback_data=f"dash:manage:{channel_id}:{page_num}")], [InlineKeyboardButton("🔙 Back", callback_data="dash:personal:root")]]))
+		await _safe_edit(callback_query, f"✅ Channel Recovered\n\n📢 {item.get('name') or 'Channel'}\n\nThe channel is working normally again and has been restored automatically.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⌈ ⚙️ ᴍᴀɴᴀɢᴇ ⌋", callback_data=f"dash:manage:{channel_id}:{page_num}")], [InlineKeyboardButton("⌈ 🔙 ʙᴀᴄᴋ ⌋", callback_data="dash:personal:root")]]))
 		await callback_query.answer("Synchronized")
 		return
 
-	await _safe_edit(callback_query, reply_text or "❌ Sync Failed\n\nThe bot could not fully access this channel.\n\nPlease:\n• check bot permissions\n• make sure the bot is still added\n• re-add the bot if needed", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔄 Try Again", callback_data=f"dash:psync:{channel_id}:{page_num}")], [InlineKeyboardButton("🔙 Back", callback_data="dash:personal:root")]]))
+	await _safe_edit(callback_query, reply_text or "❌ Sync Failed\n\nThe bot could not fully access this channel.\n\nPlease:\n• check bot permissions\n• make sure the bot is still added\n• re-add the bot if needed", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⌈ 🔄 ᴛʀʏ ᴀɢᴀɪɴ ⌋", callback_data=f"dash:psync:{channel_id}:{page_num}")], [InlineKeyboardButton("⌈ 🔙 ʙᴀᴄᴋ ⌋", callback_data="dash:personal:root")]]))
 	await callback_query.answer()
 
 
@@ -1642,8 +1642,8 @@ async def dashboard_sync_requested_peer_update(client, update, users, chats):
 			reply_text,
 			reply_markup=InlineKeyboardMarkup(
 				[
-					[InlineKeyboardButton("⚙️ Manage Channel", callback_data=f"dash:manage:{int(channel_id)}:{category}:1")],
-					[InlineKeyboardButton("🔙 Back", callback_data="dash:entry")],
+					[InlineKeyboardButton("⌈ ⚙️ ᴍᴀɴᴀɢᴇ ᴄʜᴀɴɴᴇʟ ⌋", callback_data=f"dash:manage:{int(channel_id)}:{category}:1")],
+					[InlineKeyboardButton("⌈ 🔙 ʙᴀᴄᴋ ⌋", callback_data="dash:entry")],
 				]
 			),
 		)
@@ -1658,14 +1658,14 @@ async def dashboard_sync_requested_peer_update(client, update, users, chats):
 		reply_text or "❌ Unable to Connect Channel\n\nPlease make sure:\n• the bot is added\n• admin permissions are enabled\n• join request access is allowed",
 		reply_markup=InlineKeyboardMarkup(
 			[
-				[InlineKeyboardButton("🔄 Try Again", callback_data="dash:sync:add")],
-				[InlineKeyboardButton("🔙 Back", callback_data="dash:entry")],
+				[InlineKeyboardButton("⌈ 🔄 ᴛʀʏ ᴀɢᴀɪɴ ⌋", callback_data="dash:sync:add")],
+				[InlineKeyboardButton("⌈ 🔙 ʙᴀᴄᴋ ⌋", callback_data="dash:entry")],
 			]
 		),
 	)
 
 
-@bot.on_message(filters.private & filters.text & filters.create(lambda _, __, message: str(getattr(message, "text", "")).strip() == "🔙 Back"))
+@bot.on_message(filters.private & filters.text & filters.create(lambda _, __, message: str(getattr(message, "text", "")).strip() == "⌈ 🔙 ʙᴀᴄᴋ ⌋"))
 async def dashboard_sync_back_message(client, message):
 	user = getattr(message, "from_user", None)
 	if not user or int(user.id) not in _SYNC_PICKER_CONTEXT:
@@ -1720,8 +1720,8 @@ async def dashboard_sync_callback(client, callback_query):
 			success_text = "⚡ Synchronization restored successfully."
 			keyboard = InlineKeyboardMarkup(
 				[
-					[InlineKeyboardButton("🔙 Back", callback_data=f"dash:panel:recovering:{page}")],
-					[InlineKeyboardButton("❌ Close", callback_data="close")],
+					[InlineKeyboardButton("⌈ 🔙 ʙᴀᴄᴋ ⌋", callback_data=f"dash:panel:recovering:{page}")],
+					[InlineKeyboardButton("⌈ ❌ ᴄʟᴏsᴇ ⌋", callback_data="close")],
 				]
 			)
 			await _safe_edit(callback_query, success_text, reply_markup=keyboard)

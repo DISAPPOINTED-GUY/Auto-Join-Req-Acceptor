@@ -16,6 +16,23 @@ from armada.database.user_channels import get_user_channels
 from armada.resources.texts.others import *
 from armada.utils.channel_utils import resolve_owner_id
 from armada.utils.command_cooldown import refresh_cooldown_notice
+from armada.utils.ui_labels import (
+    BTN_ACCEPT_ALL,
+    BTN_ADVANCED_COMMANDS,
+    BTN_BACK,
+    BTN_BASIC_COMMANDS,
+    BTN_BROADCAST,
+    BTN_CLOSE,
+    BTN_DASHBOARD,
+    BTN_MORE,
+    BTN_NOTIFICATIONS,
+    BTN_PAUSE,
+    BTN_RESUME,
+    BTN_SELECT_CHANNEL,
+    BTN_STATS,
+    BTN_SYNC_ADD,
+    BTN_TARGETED_ACCEPT,
+)
 from armada.utils.ui_builder import build_stats_channel_keyboard
 from armada.utils.message_safe import safe_send_message
 from pyrogram.errors import MessageNotModified
@@ -27,15 +44,16 @@ from armada.plugins.start import send_start_ui
 def _help_main_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         [
-            [InlineKeyboardButton("⌈ ʙᴀsɪᴄ ᴄᴏᴍᴍᴀɴᴅs ⌋", callback_data="help:basic")],
-            [InlineKeyboardButton("⌈ ᴀᴅᴠᴀɴᴄᴇᴅ ᴄᴏᴍᴍᴀɴᴅs ⌋", callback_data="help:advanced")],
-            [InlineKeyboardButton("⌈ ᴍᴏʀᴇ ⌋", callback_data="help:others")],
+            [InlineKeyboardButton(BTN_BASIC_COMMANDS, callback_data="help:basic")],
+            [InlineKeyboardButton(BTN_ADVANCED_COMMANDS, callback_data="help:advanced")],
+            [InlineKeyboardButton(BTN_MORE, callback_data="help:others")],
+            [InlineKeyboardButton(BTN_CLOSE, callback_data="close")],
         ]
     )
 
 
 def _help_back_main_keyboard() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup([[InlineKeyboardButton("⌈ 🔙 ʙᴀᴄᴋ ⌋", callback_data="help:main")]])
+    return InlineKeyboardMarkup([[InlineKeyboardButton(BTN_BACK, callback_data="help:main")]])
 
 
 def _help_others_keyboard() -> InlineKeyboardMarkup:
@@ -43,24 +61,24 @@ def _help_others_keyboard() -> InlineKeyboardMarkup:
         [
             [InlineKeyboardButton("⌈ 👽 ᴄᴏɴᴛʀɪʙᴜᴛᴏʀs ⌋", callback_data="help:contributors")],
             [InlineKeyboardButton("⌈ 🧿 sᴏᴜʀᴄᴇ ᴄᴏᴅᴇ ⌋", callback_data="help:source")],
-            [InlineKeyboardButton("⌈ 🔙 ʙᴀᴄᴋ ⌋", callback_data="help:main")],
+            [InlineKeyboardButton(BTN_BACK, callback_data="help:main")],
         ]
     )
 
 
 def _help_others_back_keyboard() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup([[InlineKeyboardButton("⌈ 🔙 ʙᴀᴄᴋ ⌋", callback_data="help:others")]])
+    return InlineKeyboardMarkup([[InlineKeyboardButton(BTN_BACK, callback_data="help:others")]])
 
 
 def _help_advanced_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         [
-            [InlineKeyboardButton("⌈ ᴅᴀsʜʙᴏᴀʀᴅ ⌋", callback_data="help:cmd:dashboard"), InlineKeyboardButton("⌈ ɴᴏᴛɪғɪᴄᴀᴛɪᴏɴs ⌋", callback_data="help:cmd:notifications")],
-            [InlineKeyboardButton("⌈ ᴀᴄᴄᴇᴘᴛ ᴀʟʟ ⌋", callback_data="help:cmd:acceptall"), InlineKeyboardButton("⌈ ᴛᴀʀɢᴇᴛᴇᴅ ᴀᴄᴄᴇᴘᴛ ⌋", callback_data="help:cmd:accept")],
-            [InlineKeyboardButton("⌈ ᴘᴀᴜsᴇ ⌋", callback_data="help:cmd:pause"), InlineKeyboardButton("⌈ ʀᴇsᴜᴍᴇ ⌋", callback_data="help:cmd:resume")],
-            [InlineKeyboardButton("⌈ ʙʀᴏᴀᴅᴄᴀsᴛ ⌋", callback_data="help:cmd:broadcast")],
-            [InlineKeyboardButton("⌈ sᴛᴀᴛɪsᴛɪᴄs ⌋", callback_data="help:cmd:stats")],
-            [InlineKeyboardButton("⌈ 🔙 ʙᴀᴄᴋ ⌋", callback_data="help:main")],
+            [InlineKeyboardButton(BTN_DASHBOARD, callback_data="help:cmd:dashboard"), InlineKeyboardButton(BTN_NOTIFICATIONS, callback_data="help:cmd:notifications")],
+            [InlineKeyboardButton(BTN_ACCEPT_ALL, callback_data="help:cmd:acceptall"), InlineKeyboardButton(BTN_TARGETED_ACCEPT, callback_data="help:cmd:accept")],
+            [InlineKeyboardButton(BTN_PAUSE, callback_data="help:cmd:pause"), InlineKeyboardButton(BTN_RESUME, callback_data="help:cmd:resume")],
+            [InlineKeyboardButton(BTN_BROADCAST, callback_data="help:cmd:broadcast")],
+            [InlineKeyboardButton(BTN_STATS, callback_data="help:cmd:stats")],
+            [InlineKeyboardButton(BTN_BACK, callback_data="help:main")],
         ]
     )
 
@@ -68,10 +86,10 @@ def _help_advanced_keyboard() -> InlineKeyboardMarkup:
 def _help_broadcast_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         [
-            [InlineKeyboardButton("⌈ ʙʀᴏᴀᴅᴄᴀsᴛ ⌋", callback_data="help:cmd:broadcast")],
+            [InlineKeyboardButton(BTN_BROADCAST, callback_data="help:cmd:broadcast")],
             [InlineKeyboardButton("⌈ ᴀᴄᴛɪᴠᴇ_ʙʀᴏᴀᴅᴄᴀsᴛ ⌋", callback_data="help:cmd:active_broadcast")],
             [InlineKeyboardButton("⌈ sᴛᴏᴘ ⌋", callback_data="help:cmd:stop")],
-            [InlineKeyboardButton("⌈ 🔙 ʙᴀᴄᴋ ⌋", callback_data="help:advanced")],
+            [InlineKeyboardButton(BTN_BACK, callback_data="help:advanced")],
         ]
     )
 
@@ -133,19 +151,19 @@ def _help_command_detail_text(command: str) -> str | None:
 
 
 def _help_command_back_keyboard() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup([[InlineKeyboardButton("⌈ 🔙 ʙᴀᴄᴋ ⌋", callback_data="help:advanced")]])
+    return InlineKeyboardMarkup([[InlineKeyboardButton(BTN_BACK, callback_data="help:advanced")]])
 
 
 def _stats_back_keyboard() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup([[InlineKeyboardButton("⌈ 🔙 ʙᴀᴄᴋ ⌋", callback_data="stats")]])
+    return InlineKeyboardMarkup([[InlineKeyboardButton(BTN_BACK, callback_data="stats")]])
 
 
 def _stats_emperor_options_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         [
-            [InlineKeyboardButton("⌈ ʙᴏᴛ sᴛᴀᴛɪsᴛɪᴄs ⌋", callback_data="stats:bot_overview")],
-            [InlineKeyboardButton("⌈ ⌈ ᴘᴇʀsᴏɴᴀʟ sᴛᴀᴛs ⌋ ⌋", callback_data="stats:personal")],
-            [InlineKeyboardButton("⌈ ᴄʟᴏsᴇ ⌋", callback_data="close")],
+            [InlineKeyboardButton("⌈ ʙᴏᴛ sᴛᴀᴛs ⌋", callback_data="stats:bot_overview")],
+            [InlineKeyboardButton("⌈ ᴘᴇʀsᴏɴᴀʟ sᴛᴀᴛs ⌋", callback_data="stats:personal")],
+            [InlineKeyboardButton(BTN_CLOSE, callback_data="close")],
         ]
     )
 
@@ -153,13 +171,13 @@ def _stats_emperor_options_keyboard() -> InlineKeyboardMarkup:
 def _stats_bot_overview_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         [
-            [InlineKeyboardButton(" ⌈ ᴛᴏᴛᴀʟ ʙᴏᴛ sᴛᴀᴛs ⌋ ", callback_data="stats:total")],
-            [InlineKeyboardButton(" ⌈ ᴜsᴇʀ sᴛᴀᴛs ⌋ ", callback_data="stats:users")],
-            [InlineKeyboardButton(" ⌈ ᴄʜᴀɴɴᴇʟ sᴛᴀᴛs ⌋ ", callback_data="stats:channels")],
-            [InlineKeyboardButton(" ⌈ ɢʀᴏᴜᴘ sᴛᴀᴛs ⌋ ", callback_data="stats:groups")],
+            [InlineKeyboardButton("⌈ ᴛᴏᴛᴀʟ ʙᴏᴛ sᴛᴀᴛs ⌋", callback_data="stats:total")],
+            [InlineKeyboardButton("⌈ ᴜsᴇʀ sᴛᴀᴛs ⌋", callback_data="stats:users")],
+            [InlineKeyboardButton("⌈ ᴄʜᴀɴɴᴇʟ sᴛᴀᴛs ⌋", callback_data="stats:channels")],
+            [InlineKeyboardButton("⌈ ɢʀᴏᴜᴘ sᴛᴀᴛs ⌋", callback_data="stats:groups")],
             [
-                InlineKeyboardButton("⌈ 🔙 ʙᴀᴄᴋ ⌋", callback_data="stats"),
-                InlineKeyboardButton("⌈ ᴄʟᴏsᴇ ⌋", callback_data="close"),
+                InlineKeyboardButton(BTN_BACK, callback_data="stats"),
+                InlineKeyboardButton(BTN_CLOSE, callback_data="close"),
             ],
         ]
     )
@@ -169,8 +187,8 @@ def _stats_panel_back_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         [
             [
-                InlineKeyboardButton("⌈ 🔙 ʙᴀᴄᴋ ⌋", callback_data="stats:bot_overview"),
-                InlineKeyboardButton("⌈ ᴄʟᴏsᴇ ⌋", callback_data="close"),
+                InlineKeyboardButton(BTN_BACK, callback_data="stats:bot_overview"),
+                InlineKeyboardButton(BTN_CLOSE, callback_data="close"),
             ]
         ]
     )
@@ -729,7 +747,7 @@ async def contributors_callback(client, callback_query):
     keyboard = InlineKeyboardMarkup(
         [
             [InlineKeyboardButton("🌐 CyberLegends Network", url="https://t.me/Cyberlegends_Network")],
-            [InlineKeyboardButton("⌈ 🔙 ʙᴀᴄᴋ ⌋", callback_data="help:others")],
+            [InlineKeyboardButton(BTN_BACK, callback_data="help:others")],
         ]
     )
     await _replace_help_message(callback_query, HELP_CONTRIBUTORS_TEXT, reply_markup=keyboard)

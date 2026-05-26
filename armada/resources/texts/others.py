@@ -15,9 +15,9 @@ START_TEXT = "**👋 Hi, I am Auto Join Request Acceptor Bot**\n\nI will accept 
 BOT_ADMIN_REQUIRED_TEXT = (
     "Access blocked: bot needs admin privileges, Invite Users / Add Users, and Promote Members in this channel to continue."
 )
-HELP_MAIN_TEXT = "📘 **Help Menu**\n\nChoose a section:"
+HELP_MAIN_TEXT = "⌈ 📘 ʜᴇʟᴘ ᴍᴇɴᴜ ⌋\n\nChoose a section:"
 HELP_BASIC_TEXT = (
-    "📘 BASIC USAGE\n\n"
+    "⌈ 📘 ʙᴀsɪᴄ ᴜsᴀɢᴇ ⌋\n\n"
     "**To activate the system:**\n\n"
     "__→ Add this bot to your channel/group__\n"
     "**→ Make it admin (Invite Users / Add Users + Promote Members)**\n"
@@ -26,11 +26,11 @@ HELP_BASIC_TEXT = (
     "**⚠️ Check advanced options for more control**"
 )
 HELP_ADVANCED_TEXT = (
-    "⚙️ **Advanced Controls**\n\n"
+    "⌈ ⚙️ ᴀᴅᴠᴀɴᴄᴇᴅ ᴄᴏɴᴛʀᴏʟs ⌋\n\n"
     "Take control of your channel automation system.\n\n"
     "Moderation workers require bot admin privileges with **Invite Users / Add Users** and **Promote Members**.\n\n"
     
-    "📌 **Core Commands**\n\n"
+    "⌈ 📌 ᴄᴏʀᴇ ᴄᴏᴍᴍᴀɴᴅs ⌋\n\n"
     "`/stats`\n"
     "→ View your channel and system stats\n\n"
 
@@ -49,14 +49,14 @@ HELP_ADVANCED_TEXT = (
     "`/resume <Select Channel>`\n"
     "**→ Resume auto-accept system**\n\n"
     
-    "👑 **Emperor Controls**\n\n"
+    "⌈ 👑 ᴇᴍᴘᴇʀᴏʀ ᴄᴏɴᴛʀᴏʟs ⌋\n\n"
     "`/broadcast`\n"
     "**→ Send message to all users**\n\n"
     
     "`/stop`\n"
     "**→ Stop ongoing broadcast\n**"
 )
-HELP_OTHERS_TEXT = "📦 **Other Information**\n\nChoose an option:"
+HELP_OTHERS_TEXT = "⌈ 📦 ᴏᴛʜᴇʀ ɪɴғᴏʀᴍᴀᴛɪᴏɴ ⌋\n\nChoose an option:"
 HELP_CONTRIBUTORS_TEXT = (
     "**[👑](https://github.com/DISAPPOINTED-GUY/CYBERLEGENDS-TELEGRAPH-CONVERTOR-BOT/raw/main/doc_2024-09-14_17-37-42.mp4) [Rishisuperyo](https://t.me/Rishi_Legit) - HE'S AN EMPEROR AND MAIN DEV OF THE BOT, THE INITIAL PLANNING WAS DONE IN 2022, BUT DUE TO CIRCUMSTANCES IT WAS DLAYED TO 2026  >:)"
 )

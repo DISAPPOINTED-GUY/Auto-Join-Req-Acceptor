@@ -1,6 +1,7 @@
 from math import ceil
 
 from armada.__init__ import InlineKeyboardButton, InlineKeyboardMarkup
+from armada.utils.ui_labels import BTN_BACK, BTN_CLOSE, BTN_NEXT, BTN_PREV, BTN_REFRESH
 
 
 def build_channel_keyboard(channels: list, action: str, page: int = 1, per_page: int = 5):
@@ -24,14 +25,14 @@ def build_channel_keyboard(channels: list, action: str, page: int = 1, per_page:
 	if total_pages > 1:
 		nav_buttons = []
 		if page > 1:
-			nav_buttons.append(InlineKeyboardButton("⬅ Prev", callback_data=f"nav_{action}:{page - 1}"))
+			nav_buttons.append(InlineKeyboardButton(BTN_PREV, callback_data=f"nav_{action}:{page - 1}"))
 		if page < total_pages:
-			nav_buttons.append(InlineKeyboardButton("Next ➡", callback_data=f"nav_{action}:{page + 1}"))
+			nav_buttons.append(InlineKeyboardButton(BTN_NEXT, callback_data=f"nav_{action}:{page + 1}"))
 		if nav_buttons:
 			buttons.append(nav_buttons)
 
 	# Always include a Close button row so command responses can be dismissed.
-	buttons.append([InlineKeyboardButton("⌈ ᴄʟᴏsᴇ ⌋", callback_data="close")])
+	buttons.append([InlineKeyboardButton(BTN_CLOSE, callback_data="close")])
 
 	return InlineKeyboardMarkup(buttons)
 
@@ -59,10 +60,10 @@ def build_stats_channel_keyboard(channels: list, back_callback: str = None) -> I
 		buttons.append([InlineKeyboardButton(f"📢 {title}", callback_data=f"stats:channel:{channel_id}")])
 
 	if back_callback:
-		buttons.append([InlineKeyboardButton("⌈ 🔙 ʙᴀᴄᴋ ⌋", callback_data=back_callback)])
+		buttons.append([InlineKeyboardButton(BTN_BACK, callback_data=back_callback)])
 
 	return InlineKeyboardMarkup(buttons)
 
 
 def build_cooldown_keyboard() -> InlineKeyboardMarkup:
-	return InlineKeyboardMarkup([[InlineKeyboardButton("🔄 Refresh Timer", callback_data="cooldown:refresh")]])
+	return InlineKeyboardMarkup([[InlineKeyboardButton(BTN_REFRESH, callback_data="cooldown:refresh")]])

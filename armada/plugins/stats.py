@@ -2,6 +2,7 @@ from armada.__init__ import bot, filters, InlineKeyboardMarkup, InlineKeyboardBu
 from armada.utils.auth import is_emperor
 from armada.utils.access_gate import enforce_access
 from armada.utils.stats_helper import get_total_bot_stats
+from armada.utils.ui_labels import BTN_CLOSE
 
 
 # =========================
@@ -45,8 +46,8 @@ async def stats_command(client, message):
     keyboard = InlineKeyboardMarkup(
         [
             [InlineKeyboardButton("⌈ 📊 ʙᴏᴛ sᴛᴀᴛs ⌋", callback_data="stats:bot_overview")],
-            [InlineKeyboardButton("⌈ 📡  ᴘᴇʀsᴏɴᴀʟ sᴛᴀᴛs ⌋", callback_data="stats:personal")],
-            [InlineKeyboardButton("⌈ ᴄʟᴏsᴇ ⌋", callback_data="close")],
+            [InlineKeyboardButton("⌈ 📡 ᴘᴇʀsᴏɴᴀʟ sᴛᴀᴛs ⌋", callback_data="stats:personal")],
+            [InlineKeyboardButton(BTN_CLOSE, callback_data="close")],
         ]
     )
 

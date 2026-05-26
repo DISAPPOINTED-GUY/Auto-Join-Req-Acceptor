@@ -20,6 +20,7 @@ from armada.utils.moderation_runtime import (
 	task_summary_text,
 )
 from armada.utils.ui_builder import build_channel_keyboard
+from armada.utils.ui_labels import BTN_BACK, BTN_CLOSE, BTN_SELECT_CHANNEL
 
 
 _ACCEPT_STATE_INDEX_READY = False
@@ -32,11 +33,11 @@ def _split_args(message) -> list[str]:
 
 def _selection_text(action: str) -> str:
 	return {
-		"accept": "⌈⚡ sᴇʟᴇᴄᴛ ᴀ ᴄʜᴀɴɴᴇʟ: ⌋",
-		"acceptall": "⌈🧿 sᴇʟᴇᴄᴛ ᴀ ᴄʜᴀɴɴᴇʟ: ⌋",
-		"pause": "⌈⏸ sᴇʟᴇᴄᴛ ᴀ ᴄʜᴀɴɴᴇʟ: ⌋",
-		"resume": "⌈▶ sᴇʟᴇᴄᴛ ᴀ ᴄʜᴀɴɴᴇʟ: ⌋",
-	}.get(action, "⌈ sᴇʟᴇᴄᴛ ᴀ ᴄʜᴀɴɴᴇʟ: ⌋")
+		"accept": BTN_SELECT_CHANNEL,
+		"acceptall": BTN_SELECT_CHANNEL,
+		"pause": BTN_SELECT_CHANNEL,
+		"resume": BTN_SELECT_CHANNEL,
+	}.get(action, BTN_SELECT_CHANNEL)
 
 
 def _display_channel_name(channel: dict, channel_id: int) -> str:
@@ -462,7 +463,7 @@ async def notifications_command(client, message):
 
 	enabled = await _notifications_enabled_for_user(client, int(user.id))
 	if not enabled:
-		keyboard = InlineKeyboardMarkup([[InlineKeyboardButton("🔔 Turn On Notifications", callback_data="notif_on")]])
+		keyboard = InlineKeyboardMarkup([[InlineKeyboardButton("⌈ 🔔 ɴᴏᴛɪғɪᴄᴀᴛɪᴏɴs ⌋", callback_data="notif_on")]])
 		await message.reply(
 			"**🔕 Notifications are currently disabled.**\n\n_Enable them to receive join request alerts._",
 			reply_markup=keyboard,
@@ -470,7 +471,7 @@ async def notifications_command(client, message):
 		return
 
 	# Notifications currently enabled for all channels -> offer to turn them off
-	keyboard = InlineKeyboardMarkup([[InlineKeyboardButton("🔕 Turn Off Notifications", callback_data="notif_off")]])
+	keyboard = InlineKeyboardMarkup([[InlineKeyboardButton("⌈ 🔔 ɴᴏᴛɪғɪᴄᴀᴛɪᴏɴs ⌋", callback_data="notif_off")]])
 	await message.reply("**🔔 Notifications are currently enabled.**", reply_markup=keyboard)
 
 
@@ -558,7 +559,7 @@ async def control_channel_callback(client, callback_query):
 	if base_action == "pause":
 		# Idempotent: check current state before writing
 		current = await get_channel_status(int(user.id), channel_id)
-		close_kb = InlineKeyboardMarkup([[InlineKeyboardButton("⌈ ᴄʟᴏsᴇ ⌋", callback_data="close")]])
+		close_kb = InlineKeyboardMarkup([[InlineKeyboardButton(BTN_CLOSE, callback_data="close")]])
 		if current in {"phantom", "ghosted"}:
 			await _safe_update_message(
 				client,
@@ -590,7 +591,7 @@ async def control_channel_callback(client, callback_query):
 	if base_action == "resume":
 		# Idempotent: check current state before writing
 		current = await get_channel_status(int(user.id), channel_id)
-		close_kb = InlineKeyboardMarkup([[InlineKeyboardButton("⌈ ᴄʟᴏsᴇ ⌋", callback_data="close")]])
+		close_kb = InlineKeyboardMarkup([[InlineKeyboardButton(BTN_CLOSE, callback_data="close")]])
 		if current in {"phantom", "ghosted"}:
 			await _safe_update_message(
 				client,
@@ -695,7 +696,7 @@ async def pause_command(client, message):
 	user_id = int(user.id)
 	# Idempotent update: check current state first
 	current = await get_channel_status(user_id, channel_id)
-	close_kb = InlineKeyboardMarkup([[InlineKeyboardButton("⌈ ᴄʟᴏsᴇ ⌋", callback_data="close")]])
+	close_kb = InlineKeyboardMarkup([[InlineKeyboardButton(BTN_CLOSE, callback_data="close")]])
 	if current in {"phantom", "ghosted"}:
 		await message.reply(
 			f"⚠️ {channel_name} is lifecycle-degraded ({current}).\nAutomation remains paused until access is restored.",
@@ -742,7 +743,7 @@ async def resume_command(client, message):
 	user_id = int(user.id)
 	# Idempotent update: check current state first
 	current = await get_channel_status(user_id, channel_id)
-	close_kb = InlineKeyboardMarkup([[InlineKeyboardButton("⌈ ᴄʟᴏsᴇ ⌋", callback_data="close")]])
+	close_kb = InlineKeyboardMarkup([[InlineKeyboardButton(BTN_CLOSE, callback_data="close")]])
 	if current in {"phantom", "ghosted"}:
 		await message.reply(
 			f"⚠️ {channel_name} is lifecycle-degraded ({current}).\nIt will auto-resume after reconciliation confirms admin access.",
@@ -892,7 +893,7 @@ async def moderation_runtime_callback(client, callback_query):
 	elif action == "cancel":
 		updated = await cancel_moderation_task(task_id)
 		if updated:
-			await _safe_update_message(client, callback_query.message, task_summary_text(updated), reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("❌ Close", callback_data="close")]]))
+			await _safe_update_message(client, callback_query.message, task_summary_text(updated), reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton(BTN_CLOSE, callback_data="close")]]))
 			await callback_query.answer("❌ Moderation cancelled.")
 			return
 

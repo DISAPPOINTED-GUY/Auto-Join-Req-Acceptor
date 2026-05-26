@@ -20,6 +20,7 @@ from armada.utils.broadcast_helper import (
 	send_targeted_broadcast,
 	send_targeted_broadcast_from_message,
 )
+from armada.utils.ui_labels import BTN_CANCEL, BTN_CLOSE, BTN_PAUSE, BTN_RESUME
 
 
 BROADCAST_LOCK = asyncio.Lock()
@@ -33,7 +34,7 @@ def _audience_keyboard() -> InlineKeyboardMarkup:
 			[InlineKeyboardButton("⌈ ⚡ ᴀʟʟ ᴜsᴇʀs ⌋", callback_data="broadcast_all")],
 			[
 				InlineKeyboardButton("⌈ 🪽 ɴᴏʀᴍᴀʟ ᴜsᴇʀs ⌋", callback_data="broadcast_normal"),
-				InlineKeyboardButton(" 🧿 ᴀᴄᴛɪᴠᴇ ᴜsᴇʀs ⌋", callback_data="broadcast_active"),
+				InlineKeyboardButton("⌈ 🧿 ᴀᴄᴛɪᴠᴇ ᴜsᴇʀs ⌋", callback_data="broadcast_active"),
 			],
 			[InlineKeyboardButton("⌈ 🦚 ᴛᴀʀɢᴇᴛᴇᴅ ᴜsᴇʀ ⌋", callback_data="broadcast_target")],
 		]
@@ -195,15 +196,15 @@ def _make_state_callbacks(progress_callback, stop_checker):
 def _runtime_keyboard(paused: bool) -> InlineKeyboardMarkup:
 	if paused:
 		return InlineKeyboardMarkup(
-			[[InlineKeyboardButton("▶ Resume", callback_data="broadcast_runtime:resume"), InlineKeyboardButton("❌ Cancel", callback_data="broadcast_runtime:cancel")]]
+			[[InlineKeyboardButton(BTN_RESUME, callback_data="broadcast_runtime:resume"), InlineKeyboardButton(BTN_CANCEL, callback_data="broadcast_runtime:cancel")]]
 		)
 	return InlineKeyboardMarkup(
-		[[InlineKeyboardButton("⏸ Pause", callback_data="broadcast_runtime:pause"), InlineKeyboardButton("❌ Cancel", callback_data="broadcast_runtime:cancel")]]
+		[[InlineKeyboardButton(BTN_PAUSE, callback_data="broadcast_runtime:pause"), InlineKeyboardButton(BTN_CANCEL, callback_data="broadcast_runtime:cancel")]]
 	)
 
 
 def _runtime_text(label: str, sent: int, failed: int, total: int, paused: bool) -> str:
-	status = "⏸ Paused" if paused else "▶ Running"
+	status = "⌈ 🟡 ᴘᴀᴜsᴇᴅ ⌋" if paused else "⌈ 🟢 ᴀᴄᴛɪᴠᴇ ⌋"
 	return (
 		f"📣 Broadcast Runtime\n\n"
 		f"🎯 Audience: {label}\n"
@@ -417,7 +418,7 @@ async def _run_broadcast(
 			final_keyboard = _runtime_keyboard(False)
 			# Replace runtime keyboard with a Close-only keyboard
 			from armada.__init__ import InlineKeyboardMarkup, InlineKeyboardButton
-			final_keyboard = InlineKeyboardMarkup([[InlineKeyboardButton("❌ Close", callback_data="broadcast_runtime:close")]])
+			final_keyboard = InlineKeyboardMarkup([[InlineKeyboardButton(BTN_CLOSE, callback_data="broadcast_runtime:close")]])
 			if panel_chat and panel_msg:
 				try:
 					await client.edit_message_text(int(panel_chat), int(panel_msg), final_text, reply_markup=final_keyboard)

@@ -18,6 +18,7 @@ from armada.database.pending_paused import remove_pending_user
 from armada.database.system import increment_total_accepted, increment_total_accepted_by
 from armada.database.active_users import increment_accept, increment_accept_by
 from armada.utils.channel_logger import check_and_log_milestone
+from armada.utils.ui_labels import BTN_CANCEL, BTN_CLOSE, BTN_PAUSE, BTN_RESUME
 
 
 @dataclass
@@ -368,7 +369,7 @@ async def _wait_for_worker_admin_rights(
 
 
 def _task_text(task: ModerationTask) -> str:
-	status = "⏸ Paused" if task.paused else "▶ Running"
+	status = "⌈ 🟡 ᴘᴀᴜsᴇᴅ ⌋" if task.paused else "⌈ 🟢 ᴀᴄᴛɪᴠᴇ ⌋"
 	if task.cancelled:
 		status = "❌ Cancelled"
 	elif task.completed:
@@ -490,15 +491,15 @@ async def _consume_accept_snapshot(user_id: int, channel_id: int) -> list[Onboar
 
 def _task_keyboard(task: ModerationTask) -> InlineKeyboardMarkup:
 	if task.completed or task.cancelled:
-		return InlineKeyboardMarkup([[InlineKeyboardButton("⌈ ᴄʟᴏsᴇ ⌋", callback_data="close")]])
+		return InlineKeyboardMarkup([[InlineKeyboardButton(BTN_CLOSE, callback_data="close")]])
 
 	if task.paused:
 		return InlineKeyboardMarkup(
-			[[InlineKeyboardButton("▶ Resume", callback_data=f"modrt:resume:{task.task_id}"), InlineKeyboardButton("❌ Cancel", callback_data=f"modrt:cancel:{task.task_id}")]]
+			[[InlineKeyboardButton(BTN_RESUME, callback_data=f"modrt:resume:{task.task_id}"), InlineKeyboardButton(BTN_CANCEL, callback_data=f"modrt:cancel:{task.task_id}")]]
 		)
 
 	return InlineKeyboardMarkup(
-		[[InlineKeyboardButton("⏸ Pause", callback_data=f"modrt:pause:{task.task_id}"), InlineKeyboardButton("❌ Cancel", callback_data=f"modrt:cancel:{task.task_id}")]]
+		[[InlineKeyboardButton(BTN_PAUSE, callback_data=f"modrt:pause:{task.task_id}"), InlineKeyboardButton(BTN_CANCEL, callback_data=f"modrt:cancel:{task.task_id}")]]
 	)
 
 
@@ -1145,10 +1146,10 @@ async def cancel_moderation_task(task_id: str) -> ModerationTask | None:
 def task_controls(task_id: str, paused: bool = False) -> InlineKeyboardMarkup:
 	if paused:
 		return InlineKeyboardMarkup(
-			[[InlineKeyboardButton("▶ Resume", callback_data=f"modrt:resume:{task_id}"), InlineKeyboardButton("❌ Cancel", callback_data=f"modrt:cancel:{task_id}")]]
+			[[InlineKeyboardButton(BTN_RESUME, callback_data=f"modrt:resume:{task_id}"), InlineKeyboardButton(BTN_CANCEL, callback_data=f"modrt:cancel:{task_id}")]]
 		)
 	return InlineKeyboardMarkup(
-		[[InlineKeyboardButton("⏸ Pause", callback_data=f"modrt:pause:{task_id}"), InlineKeyboardButton("❌ Cancel", callback_data=f"modrt:cancel:{task_id}")]]
+		[[InlineKeyboardButton(BTN_PAUSE, callback_data=f"modrt:pause:{task_id}"), InlineKeyboardButton(BTN_CANCEL, callback_data=f"modrt:cancel:{task_id}")]]
 	)
 
 
