@@ -36,7 +36,7 @@ class _SyncPromptReplyMarkup:
 		from pyrogram import raw
 
 		request_peer = raw.types.KeyboardButtonRequestPeer(
-			text="📢 Select Channel",
+			text="⌈ 📢 sᴇʟᴇᴄᴛ ᴄʜᴀɴɴᴇʟ ⌋",
 			button_id=self.request_id,
 			peer_type=raw.types.RequestPeerTypeBroadcast(
 				user_admin_rights=raw.types.ChatAdminRights(invite_users=True),
@@ -140,7 +140,7 @@ def _build_emperor_dashboard_keyboard() -> InlineKeyboardMarkup:
 			[InlineKeyboardButton("👤 Personal Channels", callback_data="dash:personal:root")],
 			[InlineKeyboardButton("📊 Runtime Stats", callback_data="stats:bot_overview")],
 			[InlineKeyboardButton("⚙️ System Tools", callback_data="dash:tools")],
-			[InlineKeyboardButton("🔙 Back", callback_data="close")],
+			[InlineKeyboardButton("⌈ ʙᴀᴄᴋ ⌋", callback_data="close")],
 		]
 	)
 
@@ -166,8 +166,8 @@ def _global_channels_text() -> str:
 def _build_global_channels_keyboard() -> InlineKeyboardMarkup:
 	return InlineKeyboardMarkup(
 		[
-			[InlineKeyboardButton("⌈ ᴀᴄᴛɪᴠᴇ / ᴘᴀᴜsᴇᴅ ⌋", callback_data="dash:panel:active:1")],
-			[InlineKeyboardButton("⌈ ʀᴇᴄᴏᴠᴇʀɪɴɢ / ᴅɪsᴄᴏɴɴᴇᴄᴛᴇᴅ ⌋", callback_data="dash:panel:recovering:1")],
+			[InlineKeyboardButton("⌈ 🟢 ᴀᴄᴛɪᴠᴇ / 🟡 ᴘᴀᴜsᴇᴅ ⌋", callback_data="dash:panel:active:1")],
+			[InlineKeyboardButton("⌈ ⚠️ ʀᴇᴄᴏᴠᴇʀɪɴɢ / 🔴 ᴅɪsᴄᴏɴɴᴇᴄᴛᴇᴅ ⌋", callback_data="dash:panel:recovering:1")],
 			[InlineKeyboardButton("⌈ ʙᴀᴄᴋ ⌋", callback_data="dash:entry")],
 		]
 	)
@@ -180,7 +180,7 @@ def _system_tools_text() -> str:
 def _build_system_tools_keyboard() -> InlineKeyboardMarkup:
 	return InlineKeyboardMarkup(
 		[
-			[InlineKeyboardButton("⌈ sʏɴᴄ  / ᴀᴅᴅ ᴄʜᴀɴɴᴇʟ ⌋", callback_data="dash:sync:add")],
+			[InlineKeyboardButton("⌈ 🔄 sʏɴᴄ / ➕ ᴀᴅᴅ ᴄʜᴀɴɴᴇʟ ⌋", callback_data="dash:sync:add")],
 			[InlineKeyboardButton("⌈ ʙᴀᴄᴋ ⌋", callback_data="dash:entry")],
 		]
 	)
@@ -461,7 +461,7 @@ async def _show_personal_dashboard_message(client, message, user_id: int, page: 
 	items = await _build_personal_channels(user_id)
 	if not items:
 		text = _render_personal_dashboard_text([], page, 1, emperor=emperor)
-		await message.reply(text, reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔄 Sync / Add Channel", callback_data="dash:sync:add")], [InlineKeyboardButton("🔙 Back", callback_data="dash:entry" if emperor else "close")], [InlineKeyboardButton("❌ Close", callback_data="close")]]))
+		await message.reply(text, reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⌈ 🔄 sʏɴᴄ / ➕ ᴀᴅᴅ ᴄʜᴀɴɴᴇʟ ⌋", callback_data="dash:sync:add")], [InlineKeyboardButton("⌈ ʙᴀᴄᴋ ⌋", callback_data="dash:entry" if emperor else "close")], [InlineKeyboardButton("⌈ ᴄʟᴏsᴇ ⌋", callback_data="close")]]))
 		return
 	page_items, page_num, total_pages = _paginate(items, page)
 	text = _render_personal_dashboard_text(page_items, page_num, total_pages, emperor=emperor)
@@ -475,9 +475,9 @@ async def _show_personal_dashboard_edit(callback_query, user_id: int, page: int 
 		text = _render_personal_dashboard_text([], page, 1, emperor=emperor)
 		keyboard = InlineKeyboardMarkup(
 			[
-				[InlineKeyboardButton("🔄 Sync / Add Channel", callback_data="dash:sync:add")],
-				[InlineKeyboardButton("🔙 Back", callback_data="dash:entry" if emperor else "close")],
-				[InlineKeyboardButton("❌ Close", callback_data="close")],
+				[InlineKeyboardButton("⌈ 🔄 sʏɴᴄ / ➕ ᴀᴅᴅ ᴄʜᴀɴɴᴇʟ ⌋", callback_data="dash:sync:add")],
+				[InlineKeyboardButton("⌈ ʙᴀᴄᴋ ⌋", callback_data="dash:entry" if emperor else "close")],
+				[InlineKeyboardButton("⌈ ᴄʟᴏsᴇ ⌋", callback_data="close")],
 			]
 		)
 		await _safe_edit(callback_query, text, reply_markup=keyboard)
@@ -871,10 +871,10 @@ def _personal_items_for_category(items: list[dict], category: str) -> list[dict]
 def _build_personal_root_keyboard(emperor: bool, has_channels: bool) -> InlineKeyboardMarkup:
 	buttons = []
 	if has_channels:
-		buttons.append([InlineKeyboardButton("🟢 Active / 🟡 Paused", callback_data="dash:panel:active:1")],)
-		buttons.append([InlineKeyboardButton("⚠️ Recovering / 🔴 Dead", callback_data="dash:panel:recovering:1")],)
-	buttons.append([InlineKeyboardButton("🔄 Sync / Add Channel", callback_data="dash:sync:add")])
-	buttons.append([InlineKeyboardButton("🔙 Back", callback_data="dash:entry" if emperor else "close")])
+		buttons.append([InlineKeyboardButton("⌈ 🟢 ᴀᴄᴛɪᴠᴇ / 🟡 ᴘᴀᴜsᴇᴅ ⌋", callback_data="dash:panel:active:1")],)
+		buttons.append([InlineKeyboardButton("⌈ ⚠️ ʀᴇᴄᴏᴠᴇʀɪɴɢ / 🔴 ᴅɪsᴄᴏɴɴᴇᴄᴛᴇᴅ ⌋", callback_data="dash:panel:recovering:1")],)
+	buttons.append([InlineKeyboardButton("⌈ 🔄 sʏɴᴄ / ➕ ᴀᴅᴅ ᴄʜᴀɴɴᴇʟ ⌋", callback_data="dash:sync:add")])
+	buttons.append([InlineKeyboardButton("⌈ ʙᴀᴄᴋ ⌋", callback_data="dash:entry" if emperor else "close")])
 	return InlineKeyboardMarkup(buttons)
 
 
@@ -1053,9 +1053,9 @@ async def _show_personal_root_v2(client, target, user_id: int, *, emperor: bool)
 			_render_personal_root_text(False),
 			reply_markup=InlineKeyboardMarkup(
 				[
-					[InlineKeyboardButton("🔄 Sync / Add Channel", callback_data="dash:sync:add")],
-					*([[InlineKeyboardButton("🔙 Back", callback_data="dash:entry")]] if emperor else []),
-					[InlineKeyboardButton("❌ Close", callback_data="close")],
+					[InlineKeyboardButton("⌈ 🔄 sʏɴᴄ / ➕ ᴀᴅᴅ ᴄʜᴀɴɴᴇʟ ⌋", callback_data="dash:sync:add")],
+					*([[InlineKeyboardButton("⌈ ʙᴀᴄᴋ ⌋", callback_data="dash:entry")]] if emperor else []),
+					[InlineKeyboardButton("⌈ ᴄʟᴏsᴇ ⌋", callback_data="close")],
 				]
 			),
 		)

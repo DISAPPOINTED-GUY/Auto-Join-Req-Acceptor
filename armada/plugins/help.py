@@ -7,7 +7,7 @@ def _help_main_keyboard() -> InlineKeyboardMarkup:
 		[
 			[InlineKeyboardButton("⌈ ʙᴀsɪᴄ ᴄᴏᴍᴍᴀɴᴅs ⌋", callback_data="help:basic")],
 			[InlineKeyboardButton("⌈ ᴀᴅᴠᴀɴᴄᴇᴅ ᴄᴏᴍᴍᴀɴᴅs ⌋", callback_data="help:advanced")],
-			[InlineKeyboardButton("⌈ sᴏᴜʀᴄᴇ ᴄᴏᴅᴇ ⌋", callback_data="help:others")],
+			[InlineKeyboardButton("⌈ ᴍᴏʀᴇ ⌋", callback_data="help:others")],
 			[InlineKeyboardButton("⌈ ᴄʟᴏsᴇ ⌋", callback_data="close")],
 		]
 	)
