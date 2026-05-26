@@ -5,10 +5,10 @@ from armada.resources.texts.others import HELP_MAIN_TEXT
 def _help_main_keyboard() -> InlineKeyboardMarkup:
 	return InlineKeyboardMarkup(
 		[
-			[InlineKeyboardButton("📖 Basic Usage", callback_data="help:basic")],
-			[InlineKeyboardButton("⚙️ Advanced Usage", callback_data="help:advanced")],
-			[InlineKeyboardButton("📦 Others", callback_data="help:others")],
-			[InlineKeyboardButton("Close", callback_data="close")],
+			[InlineKeyboardButton("⌈ ʙᴀsɪᴄ ᴄᴏᴍᴍᴀɴᴅs ⌋", callback_data="help:basic")],
+			[InlineKeyboardButton("⌈ ᴀᴅᴠᴀɴᴄᴇᴅ ᴄᴏᴍᴍᴀɴᴅs ⌋", callback_data="help:advanced")],
+			[InlineKeyboardButton("⌈ sᴏᴜʀᴄᴇ ᴄᴏᴅᴇ ⌋", callback_data="help:others")],
+			[InlineKeyboardButton("⌈ ᴄʟᴏsᴇ ⌋", callback_data="close")],
 		]
 	)
 

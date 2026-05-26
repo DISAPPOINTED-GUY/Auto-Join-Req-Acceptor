@@ -32,11 +32,11 @@ def _split_args(message) -> list[str]:
 
 def _selection_text(action: str) -> str:
 	return {
-		"accept": "⚡ Select a channel:",
-		"acceptall": "📡 Select a channel:",
-		"pause": "⏸ Select a channel:",
-		"resume": "▶ Select a channel:",
-	}.get(action, "Select a channel:")
+		"accept": "⌈⚡ sᴇʟᴇᴄᴛ ᴀ ᴄʜᴀɴɴᴇʟ: ⌋",
+		"acceptall": "⌈🧿 sᴇʟᴇᴄᴛ ᴀ ᴄʜᴀɴɴᴇʟ: ⌋",
+		"pause": "⌈⏸ sᴇʟᴇᴄᴛ ᴀ ᴄʜᴀɴɴᴇʟ: ⌋",
+		"resume": "⌈▶ sᴇʟᴇᴄᴛ ᴀ ᴄʜᴀɴɴᴇʟ: ⌋",
+	}.get(action, "⌈ sᴇʟᴇᴄᴛ ᴀ ᴄʜᴀɴɴᴇʟ: ⌋")
 
 
 def _display_channel_name(channel: dict, channel_id: int) -> str:
@@ -558,7 +558,7 @@ async def control_channel_callback(client, callback_query):
 	if base_action == "pause":
 		# Idempotent: check current state before writing
 		current = await get_channel_status(int(user.id), channel_id)
-		close_kb = InlineKeyboardMarkup([[InlineKeyboardButton("Close", callback_data="close")]])
+		close_kb = InlineKeyboardMarkup([[InlineKeyboardButton("⌈ ᴄʟᴏsᴇ ⌋", callback_data="close")]])
 		if current in {"phantom", "ghosted"}:
 			await _safe_update_message(
 				client,
@@ -581,7 +581,7 @@ async def control_channel_callback(client, callback_query):
 		await _safe_update_message(
 			client,
 			callback_query.message,
-			f"**📢 {channel_name}\n\n``⏸ Channel Paused``\n\n**__New join requests will NOT be auto-accepted.🚫__**",
+			f"**📢 {channel_name}\n\n``⏸ Channel Paused``\n\n**__New join requests will queued  until resumed.✅__**",
 			reply_markup=close_kb,
 		)
 		await callback_query.answer()
@@ -590,7 +590,7 @@ async def control_channel_callback(client, callback_query):
 	if base_action == "resume":
 		# Idempotent: check current state before writing
 		current = await get_channel_status(int(user.id), channel_id)
-		close_kb = InlineKeyboardMarkup([[InlineKeyboardButton("Close", callback_data="close")]])
+		close_kb = InlineKeyboardMarkup([[InlineKeyboardButton("⌈ ᴄʟᴏsᴇ ⌋", callback_data="close")]])
 		if current in {"phantom", "ghosted"}:
 			await _safe_update_message(
 				client,
@@ -695,7 +695,7 @@ async def pause_command(client, message):
 	user_id = int(user.id)
 	# Idempotent update: check current state first
 	current = await get_channel_status(user_id, channel_id)
-	close_kb = InlineKeyboardMarkup([[InlineKeyboardButton("Close", callback_data="close")]])
+	close_kb = InlineKeyboardMarkup([[InlineKeyboardButton("⌈ ᴄʟᴏsᴇ ⌋", callback_data="close")]])
 	if current in {"phantom", "ghosted"}:
 		await message.reply(
 			f"⚠️ {channel_name} is lifecycle-degraded ({current}).\nAutomation remains paused until access is restored.",
@@ -742,7 +742,7 @@ async def resume_command(client, message):
 	user_id = int(user.id)
 	# Idempotent update: check current state first
 	current = await get_channel_status(user_id, channel_id)
-	close_kb = InlineKeyboardMarkup([[InlineKeyboardButton("Close", callback_data="close")]])
+	close_kb = InlineKeyboardMarkup([[InlineKeyboardButton("⌈ ᴄʟᴏsᴇ ⌋", callback_data="close")]])
 	if current in {"phantom", "ghosted"}:
 		await message.reply(
 			f"⚠️ {channel_name} is lifecycle-degraded ({current}).\nIt will auto-resume after reconciliation confirms admin access.",

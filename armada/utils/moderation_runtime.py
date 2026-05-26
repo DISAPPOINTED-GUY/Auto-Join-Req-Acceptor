@@ -490,7 +490,7 @@ async def _consume_accept_snapshot(user_id: int, channel_id: int) -> list[Onboar
 
 def _task_keyboard(task: ModerationTask) -> InlineKeyboardMarkup:
 	if task.completed or task.cancelled:
-		return InlineKeyboardMarkup([[InlineKeyboardButton("❌ Close", callback_data="close")]])
+		return InlineKeyboardMarkup([[InlineKeyboardButton("⌈ ᴄʟᴏsᴇ ⌋", callback_data="close")]])
 
 	if task.paused:
 		return InlineKeyboardMarkup(

@@ -31,7 +31,7 @@ def build_channel_keyboard(channels: list, action: str, page: int = 1, per_page:
 			buttons.append(nav_buttons)
 
 	# Always include a Close button row so command responses can be dismissed.
-	buttons.append([InlineKeyboardButton("Close", callback_data="close")])
+	buttons.append([InlineKeyboardButton("⌈ ᴄʟᴏsᴇ ⌋", callback_data="close")])
 
 	return InlineKeyboardMarkup(buttons)
 
@@ -59,7 +59,7 @@ def build_stats_channel_keyboard(channels: list, back_callback: str = None) -> I
 		buttons.append([InlineKeyboardButton(f"📢 {title}", callback_data=f"stats:channel:{channel_id}")])
 
 	if back_callback:
-		buttons.append([InlineKeyboardButton("🔙 Back", callback_data=back_callback)])
+		buttons.append([InlineKeyboardButton("⌈ 🔙 ʙᴀᴄᴋ ⌋", callback_data=back_callback)])
 
 	return InlineKeyboardMarkup(buttons)
 

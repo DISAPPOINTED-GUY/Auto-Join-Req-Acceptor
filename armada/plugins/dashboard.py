@@ -103,10 +103,10 @@ def _format_relative_time(value) -> str:
 def _build_main_keyboard() -> InlineKeyboardMarkup:
 	return InlineKeyboardMarkup(
 		[
-			[InlineKeyboardButton("🟢 Active / 🟡 Paused", callback_data="dash:panel:active:1")],
-			[InlineKeyboardButton("⚠️ Recovering / 🔴 Dead", callback_data="dash:panel:recovering:1")],
-			[InlineKeyboardButton("➕ Sync / Add Channel", callback_data="dash:sync:add")],
-			[InlineKeyboardButton("🔙 Back", callback_data="close")],
+			[InlineKeyboardButton("⌈ ᴀᴄᴛɪᴠᴇ ⌋", callback_data="dash:panel:active:1")],
+			[InlineKeyboardButton("⌈ ʀᴇᴄᴏᴠᴇʀɪɴɢ / ᴅɪsᴄᴏɴɴᴇᴄᴛᴇᴅ ⌋", callback_data="dash:panel:recovering:1")],
+			[InlineKeyboardButton("⌈ sʏɴᴄ ᴄʜᴀɴɴᴇʟ / ᴀᴅᴅ ᴄʜᴀɴɴᴇʟ ⌋", callback_data="dash:sync:add")],
+			[InlineKeyboardButton("⌈ ʙᴀᴄᴋ ⌋", callback_data="close")],
 		]
 	)
 
@@ -121,7 +121,7 @@ def _build_panel_nav_keyboard(panel: str, page: int, total_pages: int, *, includ
 	if nav:
 		buttons.append(nav)
 	if include_main:
-		buttons.append([InlineKeyboardButton("🔙 Back", callback_data="dash:entry")])
+		buttons.append([InlineKeyboardButton("⌈ ʙᴀᴄᴋ ⌋", callback_data="dash:entry")])
 	return InlineKeyboardMarkup(buttons)
 
 
@@ -152,10 +152,10 @@ def _emperor_dashboard_text() -> str:
 def _build_root_keyboard(has_channels: bool, *, emperor: bool = False) -> InlineKeyboardMarkup:
 	buttons = []
 	if has_channels:
-		buttons.append([InlineKeyboardButton("🟢 Active / 🟡 Paused", callback_data="dash:panel:active:1")])
-		buttons.append([InlineKeyboardButton("⚠️ Recovering / 🔴 Dead", callback_data="dash:panel:recovering:1")])
-	buttons.append([InlineKeyboardButton("🔄 Sync / Add Channel", callback_data="dash:sync:add")])
-	buttons.append([InlineKeyboardButton("🔙 Back", callback_data="dash:entry" if emperor else "close")])
+		buttons.append([InlineKeyboardButton("⌈ ᴀᴄᴛɪᴠᴇ ⌋", callback_data="dash:panel:active:1")])
+		buttons.append([InlineKeyboardButton("⌈ ʀᴇᴄᴏᴠᴇʀɪɴɢ / ᴅɪsᴄᴏɴɴᴇᴄᴛᴇᴅ ⌋", callback_data="dash:panel:recovering:1")])
+	buttons.append([InlineKeyboardButton("⌈ sʏɴᴄ ᴄʜᴀɴɴᴇʟ / ᴀᴅᴅ ᴄʜᴀɴɴᴇʟ ⌋", callback_data="dash:sync:add")])
+	buttons.append([InlineKeyboardButton("⌈ ʙᴀᴄᴋ ⌋", callback_data="dash:entry" if emperor else "close")])
 	return InlineKeyboardMarkup(buttons)
 
 
@@ -166,9 +166,9 @@ def _global_channels_text() -> str:
 def _build_global_channels_keyboard() -> InlineKeyboardMarkup:
 	return InlineKeyboardMarkup(
 		[
-			[InlineKeyboardButton("🟢 Active / 🟡 Paused", callback_data="dash:panel:active:1")],
-			[InlineKeyboardButton("⚠️ Recovering / 🔴 Dead", callback_data="dash:panel:recovering:1")],
-			[InlineKeyboardButton("🔙 Back", callback_data="dash:entry")],
+			[InlineKeyboardButton("⌈ ᴀᴄᴛɪᴠᴇ / ᴘᴀᴜsᴇᴅ ⌋", callback_data="dash:panel:active:1")],
+			[InlineKeyboardButton("⌈ ʀᴇᴄᴏᴠᴇʀɪɴɢ / ᴅɪsᴄᴏɴɴᴇᴄᴛᴇᴅ ⌋", callback_data="dash:panel:recovering:1")],
+			[InlineKeyboardButton("⌈ ʙᴀᴄᴋ ⌋", callback_data="dash:entry")],
 		]
 	)
 
@@ -180,8 +180,8 @@ def _system_tools_text() -> str:
 def _build_system_tools_keyboard() -> InlineKeyboardMarkup:
 	return InlineKeyboardMarkup(
 		[
-			[InlineKeyboardButton("🔄 Sync / Add Channel", callback_data="dash:sync:add")],
-			[InlineKeyboardButton("🔙 Back", callback_data="dash:entry")],
+			[InlineKeyboardButton("⌈ sʏɴᴄ  / ᴀᴅᴅ ᴄʜᴀɴɴᴇʟ ⌋", callback_data="dash:sync:add")],
+			[InlineKeyboardButton("⌈ ʙᴀᴄᴋ ⌋", callback_data="dash:entry")],
 		]
 	)
 

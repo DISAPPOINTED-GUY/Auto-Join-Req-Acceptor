@@ -323,7 +323,7 @@ async def send_force_sub_owner_pause_notice(client, owner_id: int) -> None:
 			[InlineKeyboardButton(f"📢 Join {title}", url=url)]
 			for title, url in links
 		]
-		buttons.append([InlineKeyboardButton("✅ I've Joined — Verify", callback_data="verify_force_sub")])
+		buttons.append([InlineKeyboardButton("⌈✅ ɪ'ᴠᴇ ᴊᴏɪɴᴇᴅ — ᴠᴇʀɪғʏ ⌋", callback_data="verify_force_sub")])
 		markup = InlineKeyboardMarkup(buttons)
 
 		text = (
@@ -357,7 +357,7 @@ async def send_force_sub_prompt(client, update) -> bool:
 			[InlineKeyboardButton(f"📢 Join {title}", url=url)]
 			for title, url in links
 		]
-		buttons.append([InlineKeyboardButton("✅ I've Joined — Verify", callback_data="verify_force_sub")])
+		buttons.append([InlineKeyboardButton("⌈✅ ɪ'ᴠᴇ ᴊᴏɪɴᴇᴅ — ᴠᴇʀɪғʏ ⌋", callback_data="verify_force_sub")])
 		markup = InlineKeyboardMarkup(buttons)
 		text = (
 			"🔒 **Access Restricted**\n\n"

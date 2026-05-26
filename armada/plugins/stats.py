@@ -44,9 +44,9 @@ async def stats_command(client, message):
     # EMPEROR FLOW → SHOW OPTIONS
     keyboard = InlineKeyboardMarkup(
         [
-            [InlineKeyboardButton("🤖 Bot Stats", callback_data="stats:bot_overview")],
-            [InlineKeyboardButton("📡 Personal Channel Stats", callback_data="stats:personal")],
-            [InlineKeyboardButton("❌ Close", callback_data="close")],
+            [InlineKeyboardButton("⌈ 📊 ʙᴏᴛ sᴛᴀᴛs ⌋", callback_data="stats:bot_overview")],
+            [InlineKeyboardButton("⌈ 📡  ᴘᴇʀsᴏɴᴀʟ sᴛᴀᴛs ⌋", callback_data="stats:personal")],
+            [InlineKeyboardButton("⌈ ᴄʟᴏsᴇ ⌋", callback_data="close")],
         ]
     )
 

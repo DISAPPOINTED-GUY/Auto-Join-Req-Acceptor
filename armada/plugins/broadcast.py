@@ -30,12 +30,12 @@ LOCAL_BROADCAST_RUNNING = False
 def _audience_keyboard() -> InlineKeyboardMarkup:
 	return InlineKeyboardMarkup(
 		[
-			[InlineKeyboardButton("📢 All Users", callback_data="broadcast_all")],
+			[InlineKeyboardButton("⌈ ⚡ ᴀʟʟ ᴜsᴇʀs ⌋", callback_data="broadcast_all")],
 			[
-				InlineKeyboardButton("👤 Normal Users", callback_data="broadcast_normal"),
-				InlineKeyboardButton("⚡ Active Users", callback_data="broadcast_active"),
+				InlineKeyboardButton("⌈ 🪽 ɴᴏʀᴍᴀʟ ᴜsᴇʀs ⌋", callback_data="broadcast_normal"),
+				InlineKeyboardButton(" 🧿 ᴀᴄᴛɪᴠᴇ ᴜsᴇʀs ⌋", callback_data="broadcast_active"),
 			],
-			[InlineKeyboardButton("🎯 Targeted User", callback_data="broadcast_target")],
+			[InlineKeyboardButton("⌈ 🦚 ᴛᴀʀɢᴇᴛᴇᴅ ᴜsᴇʀ ⌋", callback_data="broadcast_target")],
 		]
 	)
 
@@ -44,8 +44,8 @@ def _forward_choice_keyboard() -> InlineKeyboardMarkup:
 	return InlineKeyboardMarkup(
 		[
 			[
-				InlineKeyboardButton("Yes", callback_data="broadcast_forward_yes"),
-				InlineKeyboardButton("No", callback_data="broadcast_forward_no"),
+				InlineKeyboardButton("⌈ ʏᴇs ⌋", callback_data="broadcast_forward_yes"),
+				InlineKeyboardButton("⌈ ɴᴏ ⌋", callback_data="broadcast_forward_no"),
 			],
 		]
 	)
