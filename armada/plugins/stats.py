@@ -3,6 +3,7 @@ from armada.utils.auth import is_emperor
 from armada.utils.access_gate import enforce_access
 from armada.utils.stats_helper import get_total_bot_stats
 from armada.utils.ui_labels import BTN_CLOSE
+from armada.utils.ui_transition import pulse_ui
 
 
 # =========================
@@ -23,6 +24,7 @@ async def stats_command(client, message):
         return
 
     user_id = int(user.id)
+    await pulse_ui(client, getattr(getattr(message, "chat", None), "id", None), 0.5)
 
     # NORMAL USER FLOW
     if not await is_emperor(user_id):

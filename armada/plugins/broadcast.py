@@ -21,6 +21,7 @@ from armada.utils.broadcast_helper import (
 	send_targeted_broadcast_from_message,
 )
 from armada.utils.ui_labels import BTN_CANCEL, BTN_CLOSE, BTN_PAUSE, BTN_RESUME
+from armada.utils.ui_transition import pulse_ui
 
 
 BROADCAST_LOCK = asyncio.Lock()
@@ -272,6 +273,7 @@ async def _run_broadcast(
 		}.get(audience_type, audience_type)
 		text = _runtime_text(label, 0, 0, int(total_targets or 0), paused_state)
 		try:
+			await pulse_ui(client, getattr(getattr(status_message, "chat", None), "id", None), 0.35)
 			await status_message.edit_text(text, reply_markup=_runtime_keyboard(paused_state))
 			panel_msg = status_message
 		except Exception:
@@ -371,6 +373,7 @@ async def _run_broadcast(
 		}.get(audience_type, audience_type)
 
 		try:
+			await pulse_ui(client, getattr(getattr(status_message, "chat", None), "id", None), 0.35)
 			await status_message.edit_text(
 				f"⌈ 📣 ʙʀᴏᴀᴅᴄᴀsᴛ ᴄᴏᴍᴘʟᴇᴛᴇᴅ ⌋\n\n"
 				f"🎯 Audience: {label}\n"
@@ -502,6 +505,7 @@ async def broadcast_audience_callback(client, callback_query):
 	is_user_origin = _is_user_origin_message(reply_message)
 
 	if is_channel_forward or not is_user_origin:
+		await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.4)
 		await _clear_broadcast_state(user_id)
 		await callback_query.answer()
 		try:
@@ -523,6 +527,7 @@ async def broadcast_audience_callback(client, callback_query):
 	await _save_broadcast_forward_choice(user_id, chat_id, message_id, audience_type)
 	await callback_query.answer()
 	try:
+		await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.4)
 		await callback_query.message.edit_text("Hide forward message?", reply_markup=_forward_choice_keyboard())
 	except Exception:
 		pass
@@ -563,6 +568,7 @@ async def broadcast_forward_choice_callback(client, callback_query):
 		await _save_broadcast_awaiting_target(user_id, int(chat_id), int(message_id), hide_forward)
 		await callback_query.answer()
 		try:
+			await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.45)
 			await callback_query.message.edit_text("🎯 Send the target user_id or @username to initialize the broadcast runtime:")
 		except Exception:
 			pass
@@ -571,6 +577,7 @@ async def broadcast_forward_choice_callback(client, callback_query):
 	await _clear_broadcast_state(user_id)
 	await callback_query.answer()
 	try:
+		await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.45)
 		await callback_query.message.edit_text("⏳ Broadcast runtime initializing…")
 	except Exception:
 		pass
@@ -623,6 +630,7 @@ async def broadcast_target_callback(client, callback_query):
 	is_user_origin = _is_user_origin_message(reply_message)
 
 	if is_channel_forward or not is_user_origin:
+		await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.4)
 		await _save_broadcast_awaiting_target(user_id, chat_id, message_id, False)
 		await callback_query.answer()
 		try:
@@ -634,6 +642,7 @@ async def broadcast_target_callback(client, callback_query):
 	await _save_broadcast_forward_choice(user_id, chat_id, message_id, "broadcast_target")
 	await callback_query.answer()
 	try:
+		await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.4)
 		await callback_query.message.edit_text("Hide forward message?", reply_markup=_forward_choice_keyboard())
 	except Exception:
 		pass
@@ -799,6 +808,7 @@ async def broadcast_target_reply(client, message):
 	logger.info("Broadcast started — audience: targeted | target_user_id: %d", target_id)
 
 	result = {"success": 0, "failed": 0}
+	await pulse_ui(client, getattr(getattr(message, "chat", None), "id", None), 0.45)
 	status_msg = await message.reply("⏳ Sending to targeted user…")
 	try:
 		result = await send_targeted_broadcast_from_message(
@@ -818,6 +828,7 @@ async def broadcast_target_reply(client, message):
 		)
 
 		try:
+			await pulse_ui(client, getattr(getattr(status_msg, "chat", None), "id", None), 0.35)
 			await status_msg.edit_text(
 				f"📣 Targeted broadcast completed.\n\n"
 				f"🎯 Audience: Targeted User\n"
@@ -853,6 +864,8 @@ async def active_broadcast_command(client, message):
 		await message.reply("⚠️ Reply to a target message to initialize active broadcast runtime.")
 		return
 
+	await pulse_ui(client, getattr(getattr(message, "chat", None), "id", None), 0.45)
+
 	async with BROADCAST_LOCK:
 		state = await get_broadcast_state()
 		if state.get("running"):
@@ -877,6 +890,7 @@ async def active_broadcast_command(client, message):
 				"stop_checker": stop_checker,
 			},
 		)
+		await pulse_ui(client, getattr(getattr(message, "chat", None), "id", None), 0.35)
 		await message.reply(
 			f"⌈ 📡 ᴀᴄᴛɪᴠᴇ ʙʀᴏᴀᴅᴄᴀsᴛ ᴄᴏᴍᴘʟᴇᴛᴇᴅ ⌋\n\n✅ Success: {result.get('success', 0)}\n❌ Failed: {result.get('failed', 0)}"
 		)

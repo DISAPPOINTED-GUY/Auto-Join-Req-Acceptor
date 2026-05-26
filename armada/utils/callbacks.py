@@ -35,6 +35,7 @@ from armada.utils.ui_labels import (
 )
 from armada.utils.ui_builder import build_stats_channel_keyboard
 from armada.utils.message_safe import safe_send_message
+from armada.utils.ui_transition import pulse_ui
 from pyrogram.errors import MessageNotModified
 from armada.plugins.start import send_start_ui
 
@@ -498,6 +499,7 @@ async def stats_main_callback(client, callback_query):
         return
 
     user_id = int(user.id)
+    await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.5)
 
     if await is_emperor(user_id):
         await _replace_help_message(
@@ -532,6 +534,7 @@ async def stats_global_callback(client, callback_query):
         await callback_query.answer("Unauthorized", show_alert=True)
         return
 
+    await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.5)
     total_stats = await get_total_bot_stats()
     await _replace_help_message(
         callback_query,
@@ -551,6 +554,7 @@ async def stats_bot_overview_callback(client, callback_query):
         await callback_query.answer("Unauthorized", show_alert=True)
         return
 
+    await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.5)
     await _replace_help_message(
         callback_query,
         "⚡ **ARMADA OVERVIEW**\n\nChoose a stats section.",
@@ -569,6 +573,7 @@ async def stats_total_callback(client, callback_query):
         await callback_query.answer("Unauthorized", show_alert=True)
         return
 
+    await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.5)
     total_stats = await get_total_bot_stats()
     await _replace_help_message(
         callback_query,
@@ -588,6 +593,7 @@ async def stats_users_callback(client, callback_query):
         await callback_query.answer("Unauthorized", show_alert=True)
         return
 
+    await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.5)
     global_stats = await get_global_stats()
     await _replace_help_message(
         callback_query,
@@ -607,6 +613,7 @@ async def stats_channels_callback(client, callback_query):
         await callback_query.answer("Unauthorized", show_alert=True)
         return
 
+    await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.55)
     chan_stats = await get_channel_lifecycle_stats()
     await _replace_help_message(
         callback_query,
@@ -626,6 +633,7 @@ async def stats_groups_callback(client, callback_query):
         await callback_query.answer("Unauthorized", show_alert=True)
         return
 
+    await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.55)
     grp_stats = await get_group_lifecycle_stats()
     await _replace_help_message(
         callback_query,
@@ -645,6 +653,7 @@ async def stats_personal_callback(client, callback_query):
         await callback_query.answer("Unauthorized", show_alert=True)
         return
 
+    await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.5)
     user_stats = await get_user_stats(int(user.id))
     channels = user_stats.get("channels") or []
     if not channels:
@@ -693,6 +702,7 @@ async def stats_channel_callback(client, callback_query):
     back_callback = "stats:personal" if await is_emperor(user_id) else "stats"
     text = format_single_channel_stats(channel_data)
     keyboard = InlineKeyboardMarkup([[InlineKeyboardButton("⌈ 🔙 ʙᴀᴄᴋ ⌋", callback_data=back_callback)]])
+    await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.5)
     await _replace_help_message(callback_query, text, reply_markup=keyboard)
     await callback_query.answer()
 
@@ -700,12 +710,14 @@ async def stats_channel_callback(client, callback_query):
 
 @bot.on_callback_query(filters.regex("^help:basic$"))
 async def help_basic_callback(client, callback_query):
+    await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.4)
     await _replace_help_message(callback_query, HELP_BASIC_TEXT, reply_markup=_help_back_main_keyboard())
     await callback_query.answer()
 
 
 @bot.on_callback_query(filters.regex("^help:advanced$"))
 async def help_advanced_callback(client, callback_query):
+    await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.45)
     text = (
         "⚙️ **Advanced Commands**\n\n"
         "Choose a command below to see what it does and how to use it."
@@ -716,18 +728,21 @@ async def help_advanced_callback(client, callback_query):
 
 @bot.on_callback_query(filters.regex("^help:others$"))
 async def help_others_callback(client, callback_query):
+    await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.4)
     await _replace_help_message(callback_query, HELP_OTHERS_TEXT, reply_markup=_help_others_keyboard())
     await callback_query.answer()
 
 
 @bot.on_callback_query(filters.regex("^help:main$"))
 async def help_back_main_callback(client, callback_query):
+    await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.4)
     await _replace_help_message(callback_query, HELP_MAIN_TEXT, reply_markup=_help_main_keyboard())
     await callback_query.answer()
 
 
 @bot.on_callback_query(filters.regex("^help:source$"))
 async def source_code_callback(client, callback_query):
+    await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.4)
     await _replace_help_message(callback_query, HELP_SOURCE_TEXT, reply_markup=_help_others_back_keyboard())
     await callback_query.answer()
 
@@ -740,6 +755,7 @@ async def contributors_callback(client, callback_query):
             [InlineKeyboardButton(BTN_BACK, callback_data="help:others")],
         ]
     )
+    await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.4)
     await _replace_help_message(callback_query, HELP_CONTRIBUTORS_TEXT, reply_markup=keyboard)
     await callback_query.answer()
 
@@ -758,6 +774,7 @@ async def help_command_detail_callback(client, callback_query):
         await callback_query.answer("Command not found", show_alert=True)
         return
 
+    await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.45)
     if command == "broadcast":
         await _replace_help_message(callback_query, text, reply_markup=_help_broadcast_keyboard())
         await callback_query.answer()

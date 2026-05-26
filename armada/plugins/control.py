@@ -21,6 +21,7 @@ from armada.utils.moderation_runtime import (
 )
 from armada.utils.ui_builder import build_channel_keyboard
 from armada.utils.ui_labels import BTN_BACK, BTN_CLOSE, BTN_SELECT_CHANNEL
+from armada.utils.ui_transition import pulse_ui
 
 
 _ACCEPT_STATE_INDEX_READY = False
@@ -428,6 +429,7 @@ async def _launch_moderation_task(client, message, user_id: int, channel_id: int
 		await message.reply("⚠️ A moderation runtime session is already active for this channel.")
 		return None
 
+	await pulse_ui(client, getattr(getattr(message, "chat", None), "id", None), 0.45 if not bulk else 0.55)
 	if bulk:
 		status_message = await message.reply("⚡ Draining the pending request queue...")
 	else:

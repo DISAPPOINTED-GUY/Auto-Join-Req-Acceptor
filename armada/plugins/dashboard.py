@@ -19,6 +19,8 @@ from armada.utils.channel_reconcile import ACTIVE_STATE, GHOSTED_STATE, PHANTOM_
 from armada.utils.channel_utils import can_control_channel
 from armada.utils.channel_logger import check_and_log_milestone
 from armada.database.system import increment_total_accepted
+from armada.utils.ui_transition import pulse_ui
+from armada.utils.ui_transition import pulse_ui
 
 
 _PAGE_SIZE = 5
@@ -1318,6 +1320,7 @@ async def dashboard_command(client, message):
 	if not user:
 		return
 	user_id = int(user.id)
+	await pulse_ui(client, getattr(getattr(message, "chat", None), "id", None), 0.45)
 	if await is_emperor(user_id):
 		await message.reply(_emperor_dashboard_text(), reply_markup=_build_emperor_dashboard_keyboard())
 		return
@@ -1352,6 +1355,7 @@ async def dashboard_bot_callback(client, callback_query):
 		await callback_query.answer("Unauthorized", show_alert=True)
 		return
 
+	await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.45)
 	await _safe_edit(callback_query, _emperor_dashboard_text(), reply_markup=_build_emperor_dashboard_keyboard())
 	await callback_query.answer()
 
@@ -1371,6 +1375,7 @@ async def dashboard_global_callback(client, callback_query):
 		await callback_query.answer("Unauthorized", show_alert=True)
 		return
 
+	await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.5)
 	await _show_global_channels(callback_query, 1)
 
 
@@ -1391,6 +1396,7 @@ async def dashboard_global_page_callback(client, callback_query):
 		await callback_query.answer()
 		return
 
+	await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.5)
 	await _show_global_channels(callback_query, page_num)
 	await callback_query.answer()
 
@@ -1405,6 +1411,7 @@ async def dashboard_tools_callback(client, callback_query):
 		await callback_query.answer("Unauthorized", show_alert=True)
 		return
 
+	await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.45)
 	await _safe_edit(callback_query, _system_tools_text(), reply_markup=_build_system_tools_keyboard())
 	await callback_query.answer()
 
@@ -1427,6 +1434,7 @@ async def dashboard_panel_callback(client, callback_query):
 		await callback_query.answer()
 		return
 
+	await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.5)
 	if panel == "active":
 		await _safe_edit(callback_query, _channel_status_menu_text(), reply_markup=_build_channel_status_menu_keyboard())
 	elif panel == "recovering":
@@ -1446,6 +1454,7 @@ async def dashboard_personal_root_callback(client, callback_query):
 		await callback_query.answer()
 		return
 
+	await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.45)
 	if await is_emperor(int(user.id)):
 		items = await _personal_dashboard_items(int(user.id))
 		await _safe_edit(callback_query, _render_personal_root_text(bool(items)), reply_markup=_build_personal_root_keyboard(True, bool(items)))
@@ -1472,6 +1481,7 @@ async def dashboard_personal_category_callback(client, callback_query):
 		await callback_query.answer()
 		return
 
+	await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.5)
 	await _show_personal_category_v2(callback_query, int(user.id), category, page_num, emperor=await is_emperor(int(user.id)))
 
 
@@ -1493,6 +1503,7 @@ async def dashboard_personal_item_callback(client, callback_query):
 		await callback_query.answer()
 		return
 
+	await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.5)
 	await _show_personal_detail_v2(callback_query, int(user.id), category, channel_id, page_num, emperor=await is_emperor(int(user.id)))
 
 
@@ -1519,6 +1530,7 @@ async def dashboard_personal_manage_callback(client, callback_query):
 		await callback_query.answer(reason, show_alert=True)
 		return
 
+	await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.55)
 	await _show_personal_manage_v2(callback_query, int(user.id), category, channel_id, page_num, emperor=await is_emperor(int(user.id)))
 
 
@@ -1552,6 +1564,7 @@ async def dashboard_personal_root_manage_callback(client, callback_query):
 		await callback_query.answer(reason, show_alert=True)
 		return
 
+	await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.55)
 	await _show_personal_manage_v2(callback_query, int(user.id), category, channel_id, page_num, emperor=await is_emperor(int(user.id)))
 
 
@@ -1579,6 +1592,7 @@ async def dashboard_personal_sync_item_callback(client, callback_query):
 		await callback_query.answer("⚠️ Operational channel not found.", show_alert=True)
 		return
 
+	await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.5)
 	await _safe_edit(
 		callback_query,
 		"⚡ Syncing Channel...\n\nChecking:\n• bot access\n• admin permissions\n• join request access",
@@ -1630,6 +1644,7 @@ async def dashboard_personal_root_sync_callback(client, callback_query):
 		await callback_query.answer("⚠️ Operational channel not found.", show_alert=True)
 		return
 
+	await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.5)
 	await _safe_edit(callback_query, "⚡ Syncing Channel...\n\nChecking:\n• bot access\n• admin permissions\n• join request access")
 	try:
 		success, reply_text = await _sync_personal_channel_v2(client, int(user.id), item)
@@ -1697,6 +1712,7 @@ async def dashboard_sync_requested_peer_update(client, update, users, chats):
 	if not channel_id:
 		return
 
+	await pulse_ui(client, int(user_id), 0.45)
 	status_message = await client.send_message(
 		int(user_id),
 		"⚡ Syncing Channel...\n\nChecking:\n• bot access\n• admin permissions\n• join request access",
@@ -1790,6 +1806,7 @@ async def dashboard_sync_callback(client, callback_query):
 		"• Checking operational access\n"
 		"• Restoring synchronization"
 	)
+	await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.55)
 	await _safe_edit(callback_query, status_text)
 
 	try:
