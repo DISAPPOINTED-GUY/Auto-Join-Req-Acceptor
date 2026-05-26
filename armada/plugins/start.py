@@ -6,8 +6,8 @@ from armada.utils.force_sub import clear_force_sub_prompt, _get_last_prompt_stat
 from armada.utils.message_safe import safe_send_message
 from armada.resources.texts.others import START_TEXT
 from armada.utils.image_loader import send_image
-from armada.utils.formatters import safe_caption
 from armada.database.channels import get_channel, resolve_operational_invite_link
+from pyrogram.enums import ParseMode
 
 
 
@@ -243,12 +243,12 @@ async def send_start_ui(client, chat_id: int | str, text: str | None = None, rep
     effective_text = text if text is not None else START_TEXT
     effective_markup = reply_markup if reply_markup is not None else _build_start_markup()
     try:
-        await send_image(client, chat_id, text=safe_caption(effective_text), reply_markup=effective_markup)
+        await send_image(client, chat_id, text=effective_text, reply_markup=effective_markup, parse_mode=ParseMode.HTML)
         return True
     except Exception:
         # Fallback to plain text if send_image fails
         try:
-            await client.send_message(chat_id, safe_caption(effective_text), reply_markup=effective_markup)
+            await client.send_message(chat_id, effective_text, reply_markup=effective_markup, parse_mode=ParseMode.HTML)
             return True
         except Exception:
             # swallow — caller should handle logging
