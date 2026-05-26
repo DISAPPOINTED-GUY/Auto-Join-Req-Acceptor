@@ -139,7 +139,7 @@ def _build_emperor_dashboard_keyboard() -> InlineKeyboardMarkup:
 			[InlineKeyboardButton("⌈ 🌍 ɢʟᴏʙᴀʟ ᴄʜᴀɴɴᴇʟs ⌋", callback_data="dash:global")],
 			[InlineKeyboardButton("⌈ 👤 ᴘᴇʀsᴏɴᴀʟ ᴄʜᴀɴɴᴇʟs ⌋", callback_data="dash:personal:root")],
 			[InlineKeyboardButton("⌈ 📊 ʀᴜɴᴛɪᴍᴇ sᴛᴀᴛs ⌋", callback_data="stats:bot_overview")],
-			[InlineKeyboardButton("⌈ ⚙️ sʏsᴛᴇᴍ ᴛᴏᴏʟs ⌋", callback_data="dash:tools")],
+			[InlineKeyboardButton("⌈ ⚙️ ᴄʜᴀɴɴᴇʟ ᴛᴏᴏʟs ⌋", callback_data="dash:tools")],
 			[InlineKeyboardButton("⌈ ʙᴀᴄᴋ ⌋", callback_data="close")],
 		]
 	)
@@ -160,7 +160,7 @@ def _build_root_keyboard(has_channels: bool, *, emperor: bool = False) -> Inline
 
 
 def _global_channels_text() -> str:
-	return "⌈ 🌍 ɢʟᴏʙᴀʟ ᴄʜᴀɴɴᴇʟs ⌋\n\nBrowse operational channel states."
+	return "⌈ 🌍 ɢʟᴏʙᴀʟ ᴄʜᴀɴɴᴇʟs ⌋\n\nRanked by accepted requests across every connected channel."
 
 
 def _build_global_channels_keyboard() -> InlineKeyboardMarkup:
@@ -173,8 +173,21 @@ def _build_global_channels_keyboard() -> InlineKeyboardMarkup:
 	)
 
 
+def _build_global_channels_list_keyboard(page: int, total_pages: int) -> InlineKeyboardMarkup:
+	buttons = []
+	nav = []
+	if page > 1:
+		nav.append(InlineKeyboardButton("⬅️", callback_data=f"dash:global:{page - 1}"))
+	if page < total_pages:
+		nav.append(InlineKeyboardButton("➡️", callback_data=f"dash:global:{page + 1}"))
+	if nav:
+		buttons.append(nav)
+	buttons.append([InlineKeyboardButton("⌈ 🔙 ʙᴀᴄᴋ ⌋", callback_data="dash:entry")])
+	return InlineKeyboardMarkup(buttons)
+
+
 def _system_tools_text() -> str:
-	return "⌈ ⚙️ sʏsᴛᴇᴍ ᴛᴏᴏʟs ⌋\n\nChoose an operational tool."
+	return "⌈ ⚙️ ᴄʜᴀɴɴᴇʟ ᴛᴏᴏʟs ⌋\n\nChoose an operational tool."
 
 
 def _build_system_tools_keyboard() -> InlineKeyboardMarkup:
@@ -616,6 +629,24 @@ async def _fetch_state_channels(state: str) -> list[dict]:
 	return docs or []
 
 
+async def _fetch_global_channels() -> list[dict]:
+	docs = await channels_collection.find(
+		{},
+		{
+			"_id": 0,
+			"channel_id": 1,
+			"channel_title": 1,
+			"channel_username": 1,
+			"link": 1,
+			"accepted_count": 1,
+			"lifecycle": 1,
+		},
+	).to_list(length=None)
+	rows = docs or []
+	rows.sort(key=lambda item: (-_as_int((item or {}).get("accepted_count")), str(_safe_channel_name(item)).lower()))
+	return rows
+
+
 def _paginate(items: list, page: int, per_page: int = _PAGE_SIZE) -> tuple[list, int, int]:
 	total = len(items)
 	total_pages = ceil(total / per_page) if total else 1
@@ -685,6 +716,25 @@ def _render_ghosted_text(items: list[dict], page: int, total_pages: int) -> str:
 	return "\n".join(lines).rstrip()
 
 
+def _render_global_channels_text(items: list[dict], page: int, total_pages: int) -> str:
+	lines = [f"⌈ 🌍 ɢʟᴏʙᴀʟ ᴄʜᴀɴɴᴇʟs ⌋ • Page {page}/{total_pages}", ""]
+	if not items:
+		lines.append("No channels found.")
+		return "\n".join(lines)
+
+	for index, item in enumerate(items, start=((page - 1) * _PAGE_SIZE) + 1):
+		state = _display_state_label(_normalize_state(((item or {}).get("lifecycle") or {}).get("state")))
+		lines.extend(
+			[
+				f"{index}. {_safe_channel_name(item)}",
+				f"State: {state}",
+				f"Accepted: {_as_int(item.get('accepted_count')):,}",
+				"",
+			]
+		)
+	return "\n".join(lines).rstrip()
+
+
 async def _show_dashboard(message) -> None:
 	counts, total_accepted = await _collect_dashboard_counts()
 	await message.reply(_render_dashboard_text(counts, total_accepted), reply_markup=_build_main_keyboard())
@@ -717,6 +767,15 @@ async def _show_panel(callback_query, panel: str, page: int) -> None:
 		text = _render_ghosted_text(page_items, page_num, total_pages)
 		keyboard = _build_panel_nav_keyboard("ghosted", page_num, total_pages)
 
+	await _safe_edit(callback_query, text, reply_markup=keyboard)
+	await callback_query.answer()
+
+
+async def _show_global_channels(callback_query, page: int) -> None:
+	rows = await _fetch_global_channels()
+	page_items, page_num, total_pages = _paginate(rows, page)
+	text = _render_global_channels_text(page_items, page_num, total_pages)
+	keyboard = _build_global_channels_list_keyboard(page_num, total_pages)
 	await _safe_edit(callback_query, text, reply_markup=keyboard)
 	await callback_query.answer()
 
@@ -1312,7 +1371,27 @@ async def dashboard_global_callback(client, callback_query):
 		await callback_query.answer("Unauthorized", show_alert=True)
 		return
 
-	await _safe_edit(callback_query, _global_channels_text(), reply_markup=_build_global_channels_keyboard())
+	await _show_global_channels(callback_query, 1)
+
+
+@bot.on_callback_query(filters.regex(r"^dash:global:\d+$"))
+async def dashboard_global_page_callback(client, callback_query):
+	if not await enforce_access(client, callback_query):
+		return
+
+	user = getattr(callback_query, "from_user", None)
+	if not user or not await is_emperor(int(user.id)):
+		await callback_query.answer("Unauthorized", show_alert=True)
+		return
+
+	try:
+		_, _, page_part = str(getattr(callback_query, "data", "")).split(":")
+		page_num = int(page_part)
+	except Exception:
+		await callback_query.answer()
+		return
+
+	await _show_global_channels(callback_query, page_num)
 	await callback_query.answer()
 
 
