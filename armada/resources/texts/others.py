@@ -13,7 +13,14 @@ PERSONAL_STATS_HEADER = "⌈ 👑 ᴄᴏɴᴛʀᴏʟ ᴘᴀɴᴇʟ ⌋\n\n"
 START_TEXT = (
     "<b>👋 Hi, I am the #1 Auto Join Request Acceptor Bot.</b>\n\n"
     "<code>✅ I will automatically accept and manage join requests for your groups and channels.</code>\n\n"
-    "<i>“⚡ I also support high-speed pending request approval (upto 10,000+/sec), channel dashboards, pause and resume controls, and more.”</i>"
+    "<i>“⚡ I also support high-speed pending request approval(upto 10,000/sec), channel dashboards, pause and resume controls, and more.”</i>"
+)
+
+# Plain-text variant suitable for entity-based sends (used by start UI)
+START_TEXT_PLAIN = (
+    "👋 Hi, I am the #1 Auto Join Request Acceptor Bot."\
+    "\n\n✅ I will automatically accept and manage join requests for your groups and channels."\
+    "\n\n⚡ I also support high-speed pending request approval(upto 10,000/sec), channel dashboards, pause and resume controls, and more."
 )
 
 

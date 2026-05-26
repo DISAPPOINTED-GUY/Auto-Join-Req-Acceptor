@@ -50,7 +50,7 @@ def get_random_image_path() -> str:
 	return choice
 
 
-async def send_image(client, chat_id: int | str, text: Optional[str] = None, reply_markup=None, parse_mode=None):
+async def send_image(client, chat_id: int | str, text: Optional[str] = None, reply_markup=None, parse_mode=None, caption_entities=None, entities=None):
 	"""Attempt to send a photo from resources/images first, fall back to sending text.
 
 	Keeps the same UI: sends photo with caption=text and reply_markup when possible.
@@ -64,7 +64,7 @@ async def send_image(client, chat_id: int | str, text: Optional[str] = None, rep
 	except FileNotFoundError:
 		# No images available — just send text
 		try:
-			await client.send_message(chat_id, text or "", reply_markup=reply_markup, parse_mode=parse_mode)
+			await client.send_message(chat_id, text or "", reply_markup=reply_markup, parse_mode=parse_mode, entities=entities)
 		except Exception:
 			logger.warning("[IMAGE_ERROR] chat=%s error=send_message_failed", chat_id, exc_info=True)
 		return
@@ -77,16 +77,16 @@ async def send_image(client, chat_id: int | str, text: Optional[str] = None, rep
 	if not os.path.exists(image_path):
 		logger.warning("[IMAGE_ERROR] chat=%s selected_missing path=%s", chat_id, image_path)
 		try:
-			await client.send_message(chat_id, text or "", reply_markup=reply_markup, parse_mode=parse_mode)
+			await client.send_message(chat_id, text or "", reply_markup=reply_markup, parse_mode=parse_mode, entities=entities)
 		except Exception:
 			logger.warning("[IMAGE_ERROR] chat=%s error=send_message_failed", chat_id, exc_info=True)
 		return
 
 	try:
-		await client.send_photo(chat_id=chat_id, photo=image_path, caption=text or "", reply_markup=reply_markup, parse_mode=parse_mode)
+		await client.send_photo(chat_id=chat_id, photo=image_path, caption=text or "", reply_markup=reply_markup, parse_mode=parse_mode, caption_entities=caption_entities)
 	except Exception:
 		logger.warning("[IMAGE_ERROR] chat=%s error=send_photo_failed path=%s", chat_id, image_path, exc_info=True)
 		try:
-			await client.send_message(chat_id, text or "", reply_markup=reply_markup, parse_mode=parse_mode)
+			await client.send_message(chat_id, text or "", reply_markup=reply_markup, parse_mode=parse_mode, entities=entities)
 		except Exception:
 			logger.warning("[IMAGE_ERROR] chat=%s error=send_message_failed_after_photo", chat_id, exc_info=True)
