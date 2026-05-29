@@ -8,6 +8,7 @@ from armada.resources.texts.others import START_TEXT
 from armada.utils.image_loader import send_image
 from armada.utils.formatters import safe_caption
 from armada.database.channels import get_channel, resolve_operational_invite_link
+from armada.utils.ui_labels import BTN_DASHBOARD
 
 
 
@@ -15,9 +16,29 @@ def _build_start_markup():
 	return InlineKeyboardMarkup(
 		[
             [InlineKeyboardButton("➕ Add Me To Channel", url="https://t.me/JoinRequestAcceptorBot?startchannel=Cyberlegends_Network&admin=invite_users+promote_members+ban_users")],
+            [InlineKeyboardButton(BTN_DASHBOARD, url="https://t.me/JoinRequestAcceptorBot?start=dashboard")],
             [InlineKeyboardButton("➕ Add Me To Group", url="https://t.me/JoinRequestAcceptorBot?startgroup=Cyberlegends_Network&admin=invite_users+promote_members+ban_users")],
 		]
 	)
+
+
+async def _send_dashboard_deeplink_ui(client, user_id: int, chat_id: int) -> None:
+    from armada.plugins.dashboard import (
+        _build_emperor_dashboard_keyboard,
+        _build_personal_root_keyboard,
+        _emperor_dashboard_text,
+        _personal_dashboard_items,
+        _render_personal_root_text,
+    )
+    from armada.utils.auth import is_emperor
+
+    if await is_emperor(user_id):
+        await client.send_message(chat_id, _emperor_dashboard_text(), reply_markup=_build_emperor_dashboard_keyboard())
+        return
+
+    items = await _personal_dashboard_items(user_id)
+    has_channels = bool(items)
+    await client.send_message(chat_id, _render_personal_root_text(has_channels), reply_markup=_build_personal_root_keyboard(False, has_channels))
 
 
 async def _convert_pending_messaged_user(user_id: int) -> None:
@@ -210,6 +231,19 @@ async def start_command(client, message):
         except Exception:
             logger.warning("/start channel: unexpected error", exc_info=True)
         # Important: return immediately to avoid sending default UI
+        return
+
+    # Handle dashboard deeplink from the start screen button.
+    if len(cmd) > 1 and isinstance(cmd[1], str) and cmd[1] == "dashboard":
+        try:
+            chat_id = int(getattr(getattr(message, "chat", None), "id", user.id))
+            await _send_dashboard_deeplink_ui(client, int(user.id), chat_id)
+        except Exception:
+            logger.warning("/start dashboard: unexpected error", exc_info=True)
+        try:
+            await message.delete()
+        except Exception:
+            pass
         return
 
     # NORMAL START FLOW (only runs when NOT deep-link)

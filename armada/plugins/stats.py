@@ -35,8 +35,8 @@ async def stats_command(client, message):
                     "⌈ 📊 ᴏᴘᴇʀᴀᴛɪᴏɴᴀʟ sᴛᴀᴛs ⌋",
                     "",
                     f"**👤 Total users:** {int(total_stats.get('total_users', 0)):,}",
-                    f"**🌐 Connected accounts:** {int(total_stats.get('connected', 0)):,}",
-                    f"**📡 Operational channels:** {int(total_stats.get('total_channels', 0)):,}",
+                    f"**🌐 Connected chats:** {int(total_stats.get('connected', 0)):,}",
+                    f"**📡 Channels:** {int(total_stats.get('total_channels', 0)):,}",
                     f"**👥 Groups:** {int(total_stats.get('total_groups', 0)):,}",
                     f"**⚙️ Total accepted requests:** {int(total_stats.get('total_accepted', 0)):,}",
                 ]
