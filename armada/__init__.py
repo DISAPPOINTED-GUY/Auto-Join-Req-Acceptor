@@ -1,7 +1,8 @@
 import os
 import logging
 import asyncio
-
+from pathlib import Path
+from dotenv import load_dotenv
 from pyrogram import Client, filters
 from pyrogram.types import InlineKeyboardMarkup, InlineKeyboardButton
 from pymongo import MongoClient
@@ -24,6 +25,18 @@ logging.basicConfig(
 
 logger = logging.getLogger(__name__)
 
+def _load_project_env_files() -> None:
+    project_root = Path(__file__).resolve().parent.parent
+    env_files = sorted(
+        path for path in project_root.rglob("*.env")
+        if path.is_file()
+    )
+    for env_file in env_files:
+        load_dotenv(dotenv_path=env_file, override=True)
+
+
+# Load every project .env file and allow it to override existing environment variables.
+_load_project_env_files()
 try:
     # Environment variables (fail fast if missing)
     required_envs = [

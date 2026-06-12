@@ -83,7 +83,7 @@ async def add_channel(
 
 
 async def remove_channel(user_id: int, channel_id: int) -> None:
-	await _ensure_user_doc(user_id)
+	await _ensure_indexes()
 	active_users_collection = _get_collection()
 	await active_users_collection.update_one(
 		{"user_id": int(user_id)},
@@ -93,8 +93,9 @@ async def remove_channel(user_id: int, channel_id: int) -> None:
 	await cleanup_user_if_empty(user_id)
 
 
+
 async def increment_accept(user_id: int, channel_id: int) -> None:
-	await _ensure_user_doc(user_id)
+	await _ensure_indexes()
 	active_users_collection = _get_collection()
 	await active_users_collection.update_one(
 		{"user_id": int(user_id), "channels.channel_id": int(channel_id)},
@@ -110,7 +111,7 @@ async def increment_accept(user_id: int, channel_id: int) -> None:
 
 
 async def increment_accept_by(user_id: int, channel_id: int, count: int) -> None:
-	await _ensure_user_doc(user_id)
+	await _ensure_indexes()
 	active_users_collection = _get_collection()
 	await active_users_collection.update_one(
 		{"user_id": int(user_id), "channels.channel_id": int(channel_id)},
@@ -126,7 +127,7 @@ async def increment_accept_by(user_id: int, channel_id: int, count: int) -> None
 
 
 async def set_status(user_id: int, channel_id: int, status: str) -> None:
-	await _ensure_user_doc(user_id)
+	await _ensure_indexes()
 	if status not in {"active", "paused", "phantom", "ghosted"}:
 		raise ValueError("status must be one of: active, paused, phantom, ghosted")
 
@@ -170,6 +171,8 @@ async def get_channel_status(user_id: int, channel_id: int) -> str | None:
 		return str(status).lower()
 	except Exception:
 		return None
+
+
 async def remove_user_if_no_channels(user_id: int) -> None:
 	active_users_collection = _get_collection()
 	doc = await active_users_collection.find_one(
@@ -187,23 +190,32 @@ async def remove_user_if_no_channels(user_id: int) -> None:
 
 async def get_user_notifications_enabled(user_id: int) -> bool:
 	"""Check if user has globally enabled notifications. Defaults to True if not set."""
-	await _ensure_user_doc(user_id)
+	await _ensure_indexes()
 	active_users_collection = _get_collection()
 	doc = await active_users_collection.find_one(
 		{"user_id": int(user_id)},
-		{"_id": 0, "notifications_enabled": 1},
 	)
 	if not doc:
 		return True  # default enabled
+	if not doc.get("channels"):
+		await remove_user_if_no_channels(user_id)
+		return True
 	return doc.get("notifications_enabled", True)
 
 
 async def set_user_notifications_enabled(user_id: int, enabled: bool) -> None:
 	"""Set global notification preference for user."""
-	await _ensure_user_doc(user_id)
+	await _ensure_indexes()
 	active_users_collection = _get_collection()
-	await active_users_collection.update_one(
+	doc = await active_users_collection.find_one(
 		{"user_id": int(user_id)},
-		{"$set": {"notifications_enabled": bool(enabled)}},
-		upsert=False,
 	)
+	if doc:
+		if not doc.get("channels"):
+			await remove_user_if_no_channels(user_id)
+			return
+		await active_users_collection.update_one(
+			{"user_id": int(user_id)},
+			{"$set": {"notifications_enabled": bool(enabled)}},
+			upsert=False,
+		)

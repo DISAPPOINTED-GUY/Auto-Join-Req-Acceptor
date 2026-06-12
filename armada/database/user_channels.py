@@ -23,11 +23,19 @@ async def _ensure_user_doc(user_id: int) -> None:
 
 
 async def get_user_channels(user_id: int):
-	await _ensure_user_doc(user_id)
+	await _ensure_indexes()
 	doc = await active_users_collection.find_one(
 		{"user_id": int(user_id)},
 		{"_id": 0, "channels": 1},
 	)
 	if not doc:
 		return []
-	return doc.get("channels", [])
+	channels = doc.get("channels", [])
+	if not channels:
+		try:
+			from armada.database.active_users import remove_user_if_no_channels
+			await remove_user_if_no_channels(int(user_id))
+		except Exception:
+			pass
+		return []
+	return channels
