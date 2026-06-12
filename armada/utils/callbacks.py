@@ -236,6 +236,11 @@ async def _replay_pending_control_command(client, user_id: int) -> bool:
     try:
         from armada.utils.force_sub import clear_pending_force_sub_command, get_pending_force_sub_command
         from armada.plugins import control as control_plugin
+        from armada.plugins import start as start_plugin
+        from armada.plugins import stats as stats_plugin
+        from armada.plugins import dashboard as dashboard_plugin
+        from armada.plugins import broadcast as broadcast_plugin
+        from armada.plugins import help as help_plugin
     except Exception:
         logger.warning("failed to load pending control replay helpers for %s", user_id, exc_info=True)
         return False
@@ -243,7 +248,22 @@ async def _replay_pending_control_command(client, user_id: int) -> bool:
     state = await get_pending_force_sub_command(int(user_id))
     command_name = str(state.get("force_sub_pending_command") or "").lower()
     pending_text = str(state.get("force_sub_pending_text") or "").strip()
-    if command_name not in {"accept", "acceptall", "pause", "resume"} or not pending_text:
+    
+    handlers = {
+        "accept": control_plugin.accept_command,
+        "acceptall": control_plugin.acceptall_command,
+        "pause": control_plugin.pause_command,
+        "resume": control_plugin.resume_command,
+        "notifications": control_plugin.notifications_command,
+        "start": start_plugin.start_command,
+        "stats": stats_plugin.stats_command,
+        "dashboard": dashboard_plugin.dashboard_command,
+        "broadcast": broadcast_plugin.broadcast_command,
+        "stop": broadcast_plugin.stop_broadcast_command,
+        "help": help_plugin.help_command,
+    }
+    
+    if command_name not in handlers or not pending_text:
         return False
 
     await clear_pending_force_sub_command(int(user_id))
@@ -254,12 +274,6 @@ async def _replay_pending_control_command(client, user_id: int) -> bool:
         pending_text,
     )
 
-    handlers = {
-        "accept": control_plugin.accept_command,
-        "acceptall": control_plugin.acceptall_command,
-        "pause": control_plugin.pause_command,
-        "resume": control_plugin.resume_command,
-    }
     handler = handlers.get(command_name)
     if not handler:
         return False

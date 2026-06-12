@@ -91,14 +91,37 @@ async def enforce_access(client, update) -> bool:
 			await clear_force_sub_prompt(user_id)
 			return True
 
-		if command:
+		stored_command = command
+		stored_text = str(getattr(update, "text", "") or "")
+
+		if not stored_command and data:
+			if data.startswith("dash:"):
+				stored_command = "dashboard"
+				stored_text = "/dashboard"
+			elif data.startswith("stats:"):
+				stored_command = "stats"
+				stored_text = "/stats"
+			elif data.startswith("help"):
+				stored_command = "help"
+				stored_text = "/help"
+			else:
+				# Match accept, acceptall, pause, resume buttons
+				parts = data.split(":")
+				action = parts[0]
+				if action.startswith("nav_"):
+					action = action[4:]
+				if action in {"accept", "acceptall", "pause", "resume"}:
+					stored_command = action
+					stored_text = f"/{action}"
+
+		if stored_command:
 			try:
 				message = getattr(update, "message", None)
 				chat = getattr(message, "chat", None) if message else None
 				await store_pending_force_sub_command(
 					int(user_id),
-					command,
-					str(getattr(update, "text", "") or ""),
+					stored_command,
+					stored_text,
 					chat_id=getattr(chat, "id", None),
 					message_id=getattr(message, "id", None),
 				)
