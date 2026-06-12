@@ -9,7 +9,7 @@ from pyrogram.errors import MessageNotModified, UserNotParticipant
 _FORCE_SUB_PROMPT_WINDOW_SECONDS = 45
 _FORCE_SUB_PROMPT_INDEX_READY = False
 
-_PENDING_RESUME_COMMANDS = {"accept", "acceptall", "pause", "resume"}
+_PENDING_RESUME_COMMANDS = {"accept", "acceptall", "pause", "resume", "notifications", "start", "stats", "dashboard", "help"}
 
 # Re-notify the owner if pending users grow by this many since the last notice.
 _PENDING_JUMP_THRESHOLD = 20
