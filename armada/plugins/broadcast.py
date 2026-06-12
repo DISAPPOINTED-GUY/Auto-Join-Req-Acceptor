@@ -450,6 +450,8 @@ async def broadcast_command(client, message):
 		await message.reply("🚫 Emperor access required.")
 		return
 
+	await pulse_ui(client, getattr(getattr(message, "chat", None), "id", None), 0.45)
+
 	reply = getattr(message, "reply_to_message", None)
 	if not reply:
 		await message.reply("⚠️ Reply to a target message to initialize broadcast runtime.")
@@ -665,6 +667,8 @@ async def broadcast_runtime_control(client, callback_query):
 		await callback_query.answer("🚫 Emperor access required.", show_alert=True)
 		return
 
+	await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.45)
+
 	action = callback_query.data.split(":", 1)[1]
 	try:
 		if action == "pause":
@@ -717,6 +721,8 @@ async def broadcast_runtime_close(client, callback_query):
 	if not await is_emperor(user_id):
 		await callback_query.answer("🚫 Emperor access required.", show_alert=True)
 		return
+
+	await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.45)
 
 	# Delete the runtime panel message and clear panel pointer in DB
 	try:
@@ -915,6 +921,8 @@ async def stop_broadcast_command(client, message):
 	if not await _is_emperor_user(message):
 		await message.reply("🚫 Emperor access required.")
 		return
+
+	await pulse_ui(client, getattr(getattr(message, "chat", None), "id", None), 0.45)
 
 	state = await get_broadcast_state()
 	if not state.get("running"):

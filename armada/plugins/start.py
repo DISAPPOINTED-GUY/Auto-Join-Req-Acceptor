@@ -55,6 +55,9 @@ async def start_command(client, message):
     if not await enforce_access(client, message):
         return
 
+    from armada.utils.ui_transition import pulse_ui
+    await pulse_ui(client, getattr(getattr(message, "chat", None), "id", None), 0.15)
+
     text = str(getattr(message, "text", "") or "").strip()
 
     # Handle both:

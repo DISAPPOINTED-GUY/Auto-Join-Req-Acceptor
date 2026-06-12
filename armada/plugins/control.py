@@ -463,6 +463,8 @@ async def notifications_command(client, message):
 	if not user:
 		return
 
+	await pulse_ui(client, getattr(getattr(message, "chat", None), "id", None), 0.45)
+
 	enabled = await _notifications_enabled_for_user(client, int(user.id))
 	if not enabled:
 		keyboard = InlineKeyboardMarkup([[InlineKeyboardButton("⌈ 🔔 ɴᴏᴛɪғɪᴄᴀᴛɪᴏɴs ⌋", callback_data="notif_on")]])
@@ -486,6 +488,8 @@ async def control_channel_callback(client, callback_query):
 	if not user:
 		await callback_query.answer()
 		return
+
+	await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.45)
 
 	data = getattr(callback_query, "data", "")
 	try:
@@ -677,6 +681,12 @@ async def pause_command(client, message):
 	if not await enforce_access(client, message):
 		return
 
+	user = getattr(message, "from_user", None)
+	if not user:
+		return
+
+	await pulse_ui(client, getattr(getattr(message, "chat", None), "id", None), 0.45)
+
 	args = _split_args(message)[1:]
 	if not args:
 		user = getattr(message, "from_user", None)
@@ -723,6 +733,12 @@ async def resume_command(client, message):
 	)
 	if not await enforce_access(client, message):
 		return
+
+	user = getattr(message, "from_user", None)
+	if not user:
+		return
+
+	await pulse_ui(client, getattr(getattr(message, "chat", None), "id", None), 0.45)
 
 	args = _split_args(message)[1:]
 	if not args:
@@ -771,6 +787,12 @@ async def acceptall_command(client, message):
 	if not await enforce_access(client, message):
 		return
 
+	user = getattr(message, "from_user", None)
+	if not user:
+		return
+
+	await pulse_ui(client, getattr(getattr(message, "chat", None), "id", None), 0.45)
+
 	args = _split_args(message)[1:]
 	if not args:
 		user = getattr(message, "from_user", None)
@@ -805,6 +827,12 @@ async def accept_command(client, message):
 	)
 	if not await enforce_access(client, message):
 		return
+
+	user = getattr(message, "from_user", None)
+	if not user:
+		return
+
+	await pulse_ui(client, getattr(getattr(message, "chat", None), "id", None), 0.45)
 
 	args = _split_args(message)[1:]
 	if not args:
@@ -862,6 +890,8 @@ async def moderation_runtime_callback(client, callback_query):
 	if not user:
 		await callback_query.answer()
 		return
+
+	await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.45)
 
 	try:
 		_, action, task_id = str(getattr(callback_query, "data", "")).split(":")

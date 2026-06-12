@@ -1,7 +1,12 @@
-from datetime import timedelta, timezone
+from datetime import datetime, timedelta, timezone
 import re
 
 IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def get_last_updated_str() -> str:
+	now_ist = datetime.now(IST)
+	return f"🕒 **Last updated at:** {now_ist.strftime('%d-%m-%Y %I:%M:%S %p')} IST"
 
 
 def safe_caption(text: str) -> str:
@@ -161,6 +166,8 @@ def format_global_stats(data) -> str:
 			f"**⚙️ Total Accepted: {total_accepted:,}**",
 			"",
 			f"**⏱ Uptime: {uptime}**",
+			"",
+			get_last_updated_str(),
 		]
 	)
 
@@ -198,6 +205,8 @@ def format_total_bot_stats(data) -> str:
 			f"**⚙️ Total Accepted: {total_accepted:,}**",
 			"",
 			f"**⏱ Uptime: {uptime}**",
+			"",
+			get_last_updated_str(),
 		]
 	)
 
@@ -226,6 +235,8 @@ def format_user_stats_panel(data) -> str:
 			f"**📈 Conversion Rate: {_format_float(conversion_rate * 100)}%**",
 			"",
 			f"**👥 Total Users: {total_users:,}**",
+			"",
+			get_last_updated_str(),
 		]
 	)
 
@@ -248,6 +259,8 @@ def format_channel_lifecycle_stats(data) -> str:
 			f"**☠️ Ghosted: {ghosted:,}**",
 			"",
 			f"**📈 Survival Rate: {survival_rate:.2f}%**",
+			"",
+			get_last_updated_str(),
 		]
 	)
 
@@ -270,6 +283,8 @@ def format_group_lifecycle_stats(data) -> str:
 			f"**☠️ Ghosted: {ghosted:,}**",
 			"",
 			f"**📈 Survival Rate: {survival_rate:.2f}%**",
+			"",
+			get_last_updated_str(),
 		]
 	)
 
@@ -351,6 +366,8 @@ def format_single_channel_stats(channel: dict) -> str:
 			f"📅 **Today:** {accepted_today:,}",
 			f"⚙️ **Status:** {status}",
 			f"🕐 **Last Accept:** {formatted_time}",
+			"",
+			get_last_updated_str(),
 		]
 	)
 

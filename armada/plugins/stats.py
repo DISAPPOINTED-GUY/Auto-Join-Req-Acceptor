@@ -29,19 +29,29 @@ async def stats_command(client, message):
     # NORMAL USER FLOW
     if not await is_emperor(user_id):
         total_stats = await get_total_bot_stats()
-        await message.reply(
-            "\n".join(
-                [
-                    "⌈ 📊 ᴏᴘᴇʀᴀᴛɪᴏɴᴀʟ sᴛᴀᴛs ⌋",
-                    "",
-                    f"**👤 Total users:** {int(total_stats.get('total_users', 0)):,}",
-                    f"**🌐 Connected chats:** {int(total_stats.get('connected', 0)):,}",
-                    f"**📡 Channels:** {int(total_stats.get('total_channels', 0)):,}",
-                    f"**👥 Groups:** {int(total_stats.get('total_groups', 0)):,}",
-                    f"**⚙️ Total accepted requests:** {int(total_stats.get('total_accepted', 0)):,}",
-                ]
-            )
+        from armada.utils.formatters import get_last_updated_str
+        text = "\n".join(
+            [
+                "⌈ 📊 ᴏᴘᴇʀᴀᴛɪᴏɴᴀʟ sᴛᴀᴛs ⌋",
+                "",
+                f"**👤 Total users:** {int(total_stats.get('total_users', 0)):,}",
+                f"**🌐 Connected chats:** {int(total_stats.get('connected', 0)):,}",
+                f"**📡 Channels:** {int(total_stats.get('total_channels', 0)):,}",
+                f"**👥 Groups:** {int(total_stats.get('total_groups', 0)):,}",
+                f"**⚙️ Total accepted requests:** {int(total_stats.get('total_accepted', 0)):,}",
+                "",
+                get_last_updated_str(),
+            ]
         )
+        keyboard = InlineKeyboardMarkup(
+            [
+                [
+                    InlineKeyboardButton("🔄 Refresh", callback_data="stats:refresh:normal"),
+                    InlineKeyboardButton(BTN_CLOSE, callback_data="close"),
+                ]
+            ]
+        )
+        await message.reply(text, reply_markup=keyboard)
         return
 
     # EMPEROR FLOW → SHOW OPTIONS

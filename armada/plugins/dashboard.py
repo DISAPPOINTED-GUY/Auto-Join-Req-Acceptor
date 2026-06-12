@@ -20,7 +20,6 @@ from armada.utils.channel_utils import can_control_channel
 from armada.utils.channel_logger import check_and_log_milestone
 from armada.database.system import increment_total_accepted
 from armada.utils.ui_transition import pulse_ui
-from armada.utils.ui_transition import pulse_ui
 
 
 _PAGE_SIZE = 5
@@ -1337,6 +1336,8 @@ async def dashboard_entry_callback(client, callback_query):
 		await callback_query.answer()
 		return
 
+	await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.45)
+
 	if await is_emperor(int(user.id)):
 		await _safe_edit(callback_query, _emperor_dashboard_text(), reply_markup=_build_emperor_dashboard_keyboard())
 	else:
@@ -1671,6 +1672,7 @@ async def dashboard_personal_sync_all_callback(client, callback_query):
 		await callback_query.answer()
 		return
 
+	await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.45)
 	await _show_sync_prompt(callback_query.message, int(user.id))
 	await callback_query.answer()
 
@@ -1685,6 +1687,7 @@ async def dashboard_sync_add_callback(client, callback_query):
 		await callback_query.answer()
 		return
 
+	await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.45)
 	await _show_sync_prompt(callback_query.message, int(user.id))
 	await callback_query.answer()
 
@@ -1765,6 +1768,8 @@ async def dashboard_sync_back_message(client, message):
 	user = getattr(message, "from_user", None)
 	if not user or int(user.id) not in _SYNC_PICKER_CONTEXT:
 		return
+
+	await pulse_ui(client, getattr(getattr(message, "chat", None), "id", None), 0.45)
 	_clear_sync_picker(int(user.id))
 	await message.reply("⚡ Returning to the operational dashboard...", reply_markup=ReplyKeyboardRemove())
 	items = await _personal_dashboard_items(int(user.id))
