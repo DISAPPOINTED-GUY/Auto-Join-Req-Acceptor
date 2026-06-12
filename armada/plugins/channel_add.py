@@ -1,3 +1,4 @@
+from armada.utils.ui_transition import callback_action
 import asyncio
 
 from armada.__init__ import InlineKeyboardButton, InlineKeyboardMarkup, bot, filters, logger
@@ -20,7 +21,6 @@ from armada.utils.channel_utils import cache_channel_title_if_missing, resolve_o
 from armada.utils.channel_notifications import send_operational_onboarding_notice, send_operational_restoration_notice
 from armada.utils.message_safe import safe_send_message
 from armada.utils.force_sub import check_force_sub, get_invite_links
-from armada.utils.ui_transition import pulse_ui
 
 
 _BOT_USER_ID: int | None = None
@@ -203,6 +203,7 @@ async def channel_add_handler(client, update):
 
 
 @bot.on_callback_query(filters.regex(r"^activate:verify:-?\d+$"))
+@callback_action()
 async def verify_activation_callback(client, callback_query):
 	if not await enforce_access(client, callback_query):
 		return
@@ -211,7 +212,6 @@ async def verify_activation_callback(client, callback_query):
 	if not user:
 		return
 
-	await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.45)
 
 	parts = str(callback_query.data).split(":")
 	channel_id = int(parts[-1])

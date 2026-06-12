@@ -1,3 +1,4 @@
+from armada.utils.ui_transition import callback_action
 from armada.__init__ import InlineKeyboardButton, InlineKeyboardMarkup, async_user_state_collection, bot, channels_collection, filters, logger
 from armada.database.active_users import set_status as set_channel_status, get_user_notifications_enabled, get_channel_status
 from armada.database.pending_paused import clear_channel as clear_pending_channel, get_pending_users, remove_pending_user
@@ -480,6 +481,7 @@ async def notifications_command(client, message):
 
 
 @bot.on_callback_query(filters.regex(r"^(?:nav_)?(accept|acceptall|pause|resume):-?\d+$"))
+@callback_action()
 async def control_channel_callback(client, callback_query):
 	if not await enforce_access(client, callback_query):
 		return
@@ -489,7 +491,6 @@ async def control_channel_callback(client, callback_query):
 		await callback_query.answer()
 		return
 
-	await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.45)
 
 	data = getattr(callback_query, "data", "")
 	try:
@@ -629,6 +630,17 @@ async def control_channel_callback(client, callback_query):
 	await callback_query.answer()
 
 
+@bot.on_message(filters.regex(r"^/"), group=-1)
+async def command_interceptor(client, message):
+	user = getattr(message, "from_user", None)
+	if user:
+		state = await _get_accept_state(int(user.id))
+		if state and str(state.get("mode", "")).lower() == "accept":
+			await _clear_accept_state(int(user.id))
+			logger.info("[CONTROL] Aborted accept state for user %d due to command: %s", user.id, message.text)
+	message.continue_propagation()
+
+
 @bot.on_message(filters.text & ~filters.regex(r"^/"), group=1)
 async def accept_count_message(client, message):
 	user = getattr(message, "from_user", None)
@@ -648,7 +660,7 @@ async def accept_count_message(client, message):
 		if requested <= 0:
 			raise ValueError
 	except Exception:
-		await message.reply("⚠️ Invalid quantity detected.")
+		await message.reply("⚠️ Invalid quantity detected. Please try again with a valid number:")
 		return
 
 	channel_id = state.get("selected_channel_id")
@@ -882,6 +894,7 @@ async def accept_command(client, message):
 
 
 @bot.on_callback_query(filters.regex(r"^modrt:(pause|resume|cancel):[0-9a-f]+$"))
+@callback_action()
 async def moderation_runtime_callback(client, callback_query):
 	if not await enforce_access(client, callback_query):
 		return
@@ -891,7 +904,6 @@ async def moderation_runtime_callback(client, callback_query):
 		await callback_query.answer()
 		return
 
-	await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.45)
 
 	try:
 		_, action, task_id = str(getattr(callback_query, "data", "")).split(":")
