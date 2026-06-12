@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
-from armada.__init__ import FORCE_SUB_CHANNELS, InlineKeyboardButton, InlineKeyboardMarkup, async_user_state_collection, logger
+from armada.__init__ import FORCE_SUB_CHANNELS, InlineKeyboardButton, InlineKeyboardMarkup, async_user_state_collection,logger,bot
 from armada.utils.message_safe import safe_send_message
 from pymongo.errors import DuplicateKeyError
 from pyrogram.errors import MessageNotModified, UserNotParticipant
@@ -24,22 +24,135 @@ async def _ensure_prompt_index() -> None:
 	_FORCE_SUB_PROMPT_INDEX_READY = True
 
 
+_channel_privacy_cache = {}
+_FSUB_INDEXES_READY = False
+
+
+async def _ensure_fsub_indexes() -> None:
+	global _FSUB_INDEXES_READY
+	if _FSUB_INDEXES_READY:
+		return
+
+	from armada.__init__ import async_db
+	await async_db['fsub_pending'].create_index([("user_id", 1), ("channel_id", 1)], unique=True)
+	await async_db['fsub_join_req'].create_index([("user_id", 1), ("channel_id", 1)], unique=True)
+	await async_db['fsub_links'].create_index("channel_id", unique=True)
+	_FSUB_INDEXES_READY = True
+
+
+async def _is_channel_private(client, channel_id: int) -> bool:
+	channel_id = int(channel_id)
+	if channel_id in _channel_privacy_cache:
+		return _channel_privacy_cache[channel_id]
+	try:
+		chat = await client.get_chat(channel_id)
+		is_priv = (chat.username is None)
+		_channel_privacy_cache[channel_id] = is_priv
+		return is_priv
+	except Exception:
+		# Fallback: assume private if starting with -100
+		return True
+
+
+async def get_or_create_fsub_link(client, channel_id: int, user_id: int = None) -> str:
+	channel_id = int(channel_id)
+	await _ensure_fsub_indexes()
+	from armada.__init__ import async_db
+	fsub_links_collection = async_db['fsub_links']
+	fsub_pending_collection = async_db['fsub_pending']
+
+	now = datetime.now(timezone.utc)
+	force_new = False
+
+	if user_id is not None:
+		pending_doc = await fsub_pending_collection.find_one({"user_id": int(user_id), "channel_id": channel_id})
+		if pending_doc and pending_doc.get("verify_attempts", 0) > 3:
+			force_new = True
+			# Reset verify attempts after generating new link
+			await fsub_pending_collection.update_one(
+				{"user_id": int(user_id), "channel_id": channel_id},
+				{"$set": {"verify_attempts": 0}}
+			)
+
+	doc = await fsub_links_collection.find_one({"channel_id": channel_id})
+	if doc and not force_new:
+		created_at = doc.get("created_at")
+		if created_at:
+			if created_at.tzinfo is None:
+				created_at = created_at.replace(tzinfo=timezone.utc)
+			if (now - created_at).total_seconds() < 7200: # 2 hours
+				return doc["invite_link"]
+
+	# Create a new join request invite link
+	invite = await client.create_chat_invite_link(channel_id, creates_join_request=True)
+	url = getattr(invite, "invite_link", None)
+	if not url:
+		raise RuntimeError(f"Failed to create chat invite link for {channel_id}")
+
+	await fsub_links_collection.update_one(
+		{"channel_id": channel_id},
+		{
+			"$set": {
+				"invite_link": url,
+				"created_at": now
+			}
+		},
+		upsert=True
+	)
+	return url
+
+
 async def get_unjoined_channels(client, user_id: int) -> list:
 	"""Return list of channel IDs from FORCE_SUB_CHANNELS that the user has NOT joined."""
 	if not FORCE_SUB_CHANNELS:
 		return []
 
+	await _ensure_fsub_indexes()
+	from armada.__init__ import async_db
+	fsub_join_req_collection = async_db['fsub_join_req']
+	fsub_pending_collection = async_db['fsub_pending']
+
 	valid_statuses = {"member", "administrator", "owner"}
 	unjoined = []
 	for channel in FORCE_SUB_CHANNELS:
 		try:
-			member = await client.get_chat_member(channel, int(user_id))
-			if member.status.value not in valid_statuses:
-				unjoined.append(channel)
-		except UserNotParticipant:
-			unjoined.append(channel)
+			is_priv = await _is_channel_private(client, channel)
+			if is_priv:
+				# Evidence 1: get_chat_member
+				is_member = False
+				try:
+					member = await client.get_chat_member(channel, int(user_id))
+					if member.status.value in valid_statuses:
+						is_member = True
+				except UserNotParticipant:
+					pass
+				except Exception as exc:
+					logger.warning(f"Chat member check failed for private channel {channel}: {exc}")
+
+				# Check Evidence 2: db join req collection
+				has_join_req = await fsub_join_req_collection.find_one({"user_id": int(user_id), "channel_id": int(channel)}) is not None
+
+				if is_member or has_join_req:
+					# Clean up if approved
+					if is_member:
+						await fsub_pending_collection.delete_one({"user_id": int(user_id), "channel_id": int(channel)})
+						await fsub_join_req_collection.delete_one({"user_id": int(user_id), "channel_id": int(channel)})
+					continue
+				else:
+					unjoined.append(channel)
+			else:
+				# Public channel check
+				try:
+					member = await client.get_chat_member(channel, int(user_id))
+					if member.status.value not in valid_statuses:
+						unjoined.append(channel)
+				except UserNotParticipant:
+					unjoined.append(channel)
+				except Exception as exc:
+					logger.warning(f"Force-sub check failed for public channel {channel}: {exc}")
+					unjoined.append(channel)
 		except Exception as exc:
-			logger.warning(f"Force-sub check failed for channel {channel}: {exc}")
+			logger.warning(f"Unjoined check failed for channel {channel}: {exc}")
 			unjoined.append(channel)
 
 	return unjoined
@@ -52,7 +165,7 @@ async def check_force_sub(client, user_id: int) -> bool:
 	return not bool(await get_unjoined_channels(client, user_id))
 
 
-async def get_invite_links(client, channels: list = None) -> list:
+async def get_invite_links(client, channels: list = None, user_id: int = None) -> list:
 	"""Return list of (title, url) tuples for the given channels.
 
 	If *channels* is not provided, all FORCE_SUB_CHANNELS are used.
@@ -60,20 +173,62 @@ async def get_invite_links(client, channels: list = None) -> list:
 	if channels is None:
 		channels = FORCE_SUB_CHANNELS
 	links = []
+	await _ensure_fsub_indexes()
+	from armada.__init__ import async_db
+	fsub_pending_collection = async_db['fsub_pending']
+
 	for channel in channels:
 		try:
-			chat = await client.get_chat(channel)
-			title = getattr(chat, "title", None) or "Channel"
-			url = getattr(chat, "invite_link", None)
-			if not url:
-				invite = await client.create_chat_invite_link(channel)
-				url = getattr(invite, "invite_link", None)
-			if url:
+			is_priv = await _is_channel_private(client, channel)
+			if is_priv:
+				url = await get_or_create_fsub_link(client, channel, user_id)
+				chat = await client.get_chat(channel)
+				title = getattr(chat, "title", None) or "Channel"
 				links.append((title, url))
+
+				if user_id is not None:
+					await fsub_pending_collection.update_one(
+						{"user_id": int(user_id), "channel_id": int(channel)},
+						{
+							"$setOnInsert": {
+								"user_id": int(user_id),
+								"channel_id": int(channel),
+								"verify_attempts": 0,
+								"created_at": datetime.now(timezone.utc)
+							}
+						},
+						upsert=True
+					)
+			else:
+				chat = await client.get_chat(channel)
+				title = getattr(chat, "title", None) or "Channel"
+				url = getattr(chat, "invite_link", None)
+				if not url:
+					invite = await client.create_chat_invite_link(channel)
+					url = getattr(invite, "invite_link", None)
+				if url:
+					links.append((title, url))
 		except Exception as exc:
 			logger.warning(f"Could not fetch invite link for channel {channel}: {exc}")
 
 	return links
+
+
+async def increment_fsub_verify_attempts(user_id: int, channels: list) -> None:
+	await _ensure_fsub_indexes()
+	from armada.__init__ import async_db
+	fsub_pending_collection = async_db['fsub_pending']
+	for channel in channels:
+		try:
+			is_priv = await _is_channel_private(bot, channel)
+			if is_priv:
+				await fsub_pending_collection.update_one(
+					{"user_id": int(user_id), "channel_id": int(channel)},
+					{"$inc": {"verify_attempts": 1}},
+					upsert=False
+				)
+		except Exception:
+			pass
 
 
 async def _should_send_force_sub_prompt(user_id: int, window_seconds: int = _FORCE_SUB_PROMPT_WINDOW_SECONDS) -> bool:
@@ -318,7 +473,7 @@ async def send_force_sub_owner_pause_notice(client, owner_id: int) -> None:
 
 		channel_block = "\n".join(channel_lines) if channel_lines else "⚠️ No operational channels detected yet. Add the bot to a channel first, then wait for a join request to register the channel."
 
-		links = await get_invite_links(client)
+		links = await get_invite_links(client, user_id=int(owner_id))
 		buttons = [
 			[InlineKeyboardButton(f"📢 Join {title}", url=url)]
 			for title, url in links
@@ -350,7 +505,7 @@ async def send_force_sub_prompt(client, update) -> bool:
 		should_send = await _should_send_force_sub_prompt(user_id)
 
 		unjoined = await get_unjoined_channels(client, user_id)
-		links = await get_invite_links(client, unjoined)
+		links = await get_invite_links(client, unjoined, user_id=user_id)
 		count = len(unjoined)
 		buttons = [
 			[InlineKeyboardButton(f"📢 Join {title}", url=url)]

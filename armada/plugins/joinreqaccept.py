@@ -202,6 +202,23 @@ async def join_request_handler(client, request):
 			return
 
 		user_id = int(from_user.id)
+
+		# Intercept join requests for force sub channels
+		if channel_id in FORCE_SUB_CHANNELS:
+			from datetime import datetime, timezone
+			from armada.__init__ import async_db
+			fsub_join_req_collection = async_db['fsub_join_req']
+			await fsub_join_req_collection.update_one(
+				{"user_id": int(user_id), "channel_id": int(channel_id)},
+				{
+					"$set": {
+						"requested_at": datetime.now(timezone.utc)
+					}
+				},
+				upsert=True
+			)
+			logger.info("[FSUB_JOIN_REQ] Saved join request for user %s to force sub channel %s", user_id, channel_id)
+			return
 		# Prevent duplicate concurrent processing in this process.
 		processing_key = f"{channel_id}:{user_id}"
 		async with _PROCESSING_LOCK:

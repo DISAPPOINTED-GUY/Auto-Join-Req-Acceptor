@@ -440,7 +440,9 @@ async def verify_force_sub_callback(client, callback_query):
 
     logger.info("Force-sub check failed (channels not joined) for user %d", user_id)
     unjoined = await get_unjoined_channels(client, user_id)
-    links = await get_invite_links(client, unjoined)
+    from armada.utils.force_sub import increment_fsub_verify_attempts
+    await increment_fsub_verify_attempts(user_id, unjoined)
+    links = await get_invite_links(client, unjoined, user_id=user_id)
     count = len(unjoined)
     fail_buttons = [
         [InlineKeyboardButton(f"📢 Join {title}", url=url)]
