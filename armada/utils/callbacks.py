@@ -27,6 +27,8 @@ from armada.utils.ui_labels import (
     BTN_MORE,
     BTN_NOTIFICATIONS,
     BTN_PAUSE,
+    BTN_REFRESH,
+    BTN_REFRESH_LIST,
     BTN_RESUME,
     BTN_SELECT_CHANNEL,
     BTN_STATS,
@@ -522,7 +524,7 @@ async def stats_main_callback(client, callback_query):
         return
 
     keyboard = build_stats_channel_keyboard(channels)
-    keyboard.inline_keyboard.insert(0, [InlineKeyboardButton("🔄 Refresh List", callback_data="stats:refresh:main")])
+    keyboard.inline_keyboard.insert(0, [InlineKeyboardButton(BTN_REFRESH_LIST, callback_data="stats:refresh:main")])
     await _replace_help_message(
         callback_query,
         f"📡 Your Channel Stats:\n\n{get_last_updated_str()}",
@@ -584,7 +586,7 @@ async def stats_total_callback(client, callback_query):
     await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.5)
     total_stats = await get_total_bot_stats()
     keyboard = InlineKeyboardMarkup([
-        [InlineKeyboardButton("🔄 Refresh", callback_data="stats:refresh:total")],
+        [InlineKeyboardButton(BTN_REFRESH, callback_data="stats:refresh:total")],
         [InlineKeyboardButton(BTN_BACK, callback_data="stats:bot_overview"), InlineKeyboardButton(BTN_CLOSE, callback_data="close")]
     ])
     await _replace_help_message(
@@ -608,7 +610,7 @@ async def stats_users_callback(client, callback_query):
     await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.5)
     global_stats = await get_global_stats()
     keyboard = InlineKeyboardMarkup([
-        [InlineKeyboardButton("🔄 Refresh", callback_data="stats:refresh:users")],
+        [InlineKeyboardButton(BTN_REFRESH, callback_data="stats:refresh:users")],
         [InlineKeyboardButton(BTN_BACK, callback_data="stats:bot_overview"), InlineKeyboardButton(BTN_CLOSE, callback_data="close")]
     ])
     await _replace_help_message(
@@ -632,7 +634,7 @@ async def stats_channels_callback(client, callback_query):
     await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.55)
     chan_stats = await get_channel_lifecycle_stats()
     keyboard = InlineKeyboardMarkup([
-        [InlineKeyboardButton("🔄 Refresh", callback_data="stats:refresh:channels")],
+        [InlineKeyboardButton(BTN_REFRESH, callback_data="stats:refresh:channels")],
         [InlineKeyboardButton(BTN_BACK, callback_data="stats:bot_overview"), InlineKeyboardButton(BTN_CLOSE, callback_data="close")]
     ])
     await _replace_help_message(
@@ -656,7 +658,7 @@ async def stats_groups_callback(client, callback_query):
     await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.55)
     grp_stats = await get_group_lifecycle_stats()
     keyboard = InlineKeyboardMarkup([
-        [InlineKeyboardButton("🔄 Refresh", callback_data="stats:refresh:groups")],
+        [InlineKeyboardButton(BTN_REFRESH, callback_data="stats:refresh:groups")],
         [InlineKeyboardButton(BTN_BACK, callback_data="stats:bot_overview"), InlineKeyboardButton(BTN_CLOSE, callback_data="close")]
     ])
     await _replace_help_message(
@@ -690,7 +692,7 @@ async def stats_personal_callback(client, callback_query):
         return
 
     keyboard = build_stats_channel_keyboard(channels, back_callback="stats")
-    keyboard.inline_keyboard.insert(0, [InlineKeyboardButton("🔄 Refresh List", callback_data="stats:refresh:personal")])
+    keyboard.inline_keyboard.insert(0, [InlineKeyboardButton(BTN_REFRESH_LIST, callback_data="stats:refresh:personal")])
     await _replace_help_message(
         callback_query,
         f"{PERSONAL_STATS_HEADER}Select a channel:\n\n{get_last_updated_str()}",
@@ -731,7 +733,7 @@ async def stats_channel_callback(client, callback_query):
     back_callback = "stats:personal" if await is_emperor(user_id) else "stats"
     text = format_single_channel_stats(channel_data)
     keyboard = InlineKeyboardMarkup([
-        [InlineKeyboardButton("🔄 Refresh", callback_data=f"stats:refresh:channel:{channel_id}")],
+        [InlineKeyboardButton(BTN_REFRESH, callback_data=f"stats:refresh:channel:{channel_id}")],
         [InlineKeyboardButton("⌈ 🔙 ʙᴀᴄᴋ ⌋", callback_data=back_callback)]
     ])
     await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.5)
@@ -768,7 +770,7 @@ async def stats_refresh_normal_callback(client, callback_query):
     keyboard = InlineKeyboardMarkup(
         [
             [
-                InlineKeyboardButton("🔄 Refresh", callback_data="stats:refresh:normal"),
+                InlineKeyboardButton(BTN_REFRESH, callback_data="stats:refresh:normal"),
                 InlineKeyboardButton(BTN_CLOSE, callback_data="close"),
             ]
         ]
@@ -792,7 +794,7 @@ async def stats_refresh_total_callback(client, callback_query):
     await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.5)
     total_stats = await get_total_bot_stats()
     keyboard = InlineKeyboardMarkup([
-        [InlineKeyboardButton("🔄 Refresh", callback_data="stats:refresh:total")],
+        [InlineKeyboardButton(BTN_REFRESH, callback_data="stats:refresh:total")],
         [InlineKeyboardButton(BTN_BACK, callback_data="stats:bot_overview"), InlineKeyboardButton(BTN_CLOSE, callback_data="close")]
     ])
     try:
@@ -814,7 +816,7 @@ async def stats_refresh_users_callback(client, callback_query):
     await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.5)
     global_stats = await get_global_stats()
     keyboard = InlineKeyboardMarkup([
-        [InlineKeyboardButton("🔄 Refresh", callback_data="stats:refresh:users")],
+        [InlineKeyboardButton(BTN_REFRESH, callback_data="stats:refresh:users")],
         [InlineKeyboardButton(BTN_BACK, callback_data="stats:bot_overview"), InlineKeyboardButton(BTN_CLOSE, callback_data="close")]
     ])
     try:
@@ -836,7 +838,7 @@ async def stats_refresh_channels_callback(client, callback_query):
     await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.55)
     chan_stats = await get_channel_lifecycle_stats()
     keyboard = InlineKeyboardMarkup([
-        [InlineKeyboardButton("🔄 Refresh", callback_data="stats:refresh:channels")],
+        [InlineKeyboardButton(BTN_REFRESH, callback_data="stats:refresh:channels")],
         [InlineKeyboardButton(BTN_BACK, callback_data="stats:bot_overview"), InlineKeyboardButton(BTN_CLOSE, callback_data="close")]
     ])
     try:
@@ -858,7 +860,7 @@ async def stats_refresh_groups_callback(client, callback_query):
     await pulse_ui(client, getattr(getattr(callback_query, "message", None), "chat", None).id if getattr(getattr(callback_query, "message", None), "chat", None) else None, 0.55)
     grp_stats = await get_group_lifecycle_stats()
     keyboard = InlineKeyboardMarkup([
-        [InlineKeyboardButton("🔄 Refresh", callback_data="stats:refresh:groups")],
+        [InlineKeyboardButton(BTN_REFRESH, callback_data="stats:refresh:groups")],
         [InlineKeyboardButton(BTN_BACK, callback_data="stats:bot_overview"), InlineKeyboardButton(BTN_CLOSE, callback_data="close")]
     ])
     try:
@@ -890,7 +892,7 @@ async def stats_refresh_personal_callback(client, callback_query):
         return
 
     keyboard = build_stats_channel_keyboard(channels, back_callback="stats")
-    keyboard.inline_keyboard.insert(0, [InlineKeyboardButton("🔄 Refresh List", callback_data="stats:refresh:personal")])
+    keyboard.inline_keyboard.insert(0, [InlineKeyboardButton(BTN_REFRESH_LIST, callback_data="stats:refresh:personal")])
     text = f"{PERSONAL_STATS_HEADER}Select a channel:\n\n{get_last_updated_str()}"
     try:
         await callback_query.message.edit_text(text, reply_markup=keyboard)
@@ -920,7 +922,7 @@ async def stats_refresh_main_callback(client, callback_query):
         return
 
     keyboard = build_stats_channel_keyboard(channels)
-    keyboard.inline_keyboard.insert(0, [InlineKeyboardButton("🔄 Refresh List", callback_data="stats:refresh:main")])
+    keyboard.inline_keyboard.insert(0, [InlineKeyboardButton(BTN_REFRESH_LIST, callback_data="stats:refresh:main")])
     text = f"📡 Your Channel Stats:\n\n{get_last_updated_str()}"
     try:
         await callback_query.message.edit_text(text, reply_markup=keyboard)
@@ -962,7 +964,7 @@ async def stats_refresh_channel_callback(client, callback_query):
     back_callback = "stats:personal" if await is_emperor(user_id) else "stats"
     text = format_single_channel_stats(channel_data)
     keyboard = InlineKeyboardMarkup([
-        [InlineKeyboardButton("🔄 Refresh", callback_data=f"stats:refresh:channel:{channel_id}")],
+        [InlineKeyboardButton(BTN_REFRESH, callback_data=f"stats:refresh:channel:{channel_id}")],
         [InlineKeyboardButton("⌈ 🔙 ʙᴀᴄᴋ ⌋", callback_data=back_callback)]
     ])
     try:

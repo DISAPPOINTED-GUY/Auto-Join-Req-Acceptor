@@ -2,7 +2,7 @@ from armada.__init__ import bot, filters, InlineKeyboardMarkup, InlineKeyboardBu
 from armada.utils.auth import is_emperor
 from armada.utils.access_gate import enforce_access
 from armada.utils.stats_helper import get_total_bot_stats
-from armada.utils.ui_labels import BTN_CLOSE
+from armada.utils.ui_labels import BTN_CLOSE, BTN_REFRESH
 from armada.utils.ui_transition import pulse_ui
 
 
@@ -46,7 +46,7 @@ async def stats_command(client, message):
         keyboard = InlineKeyboardMarkup(
             [
                 [
-                    InlineKeyboardButton("🔄 Refresh", callback_data="stats:refresh:normal"),
+                    InlineKeyboardButton(BTN_REFRESH, callback_data="stats:refresh:normal"),
                     InlineKeyboardButton(BTN_CLOSE, callback_data="close"),
                 ]
             ]
