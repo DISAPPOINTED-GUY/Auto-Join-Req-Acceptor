@@ -1,3 +1,5 @@
+import html
+from pyrogram.enums import ParseMode
 from armada.utils.ui_transition import callback_action
 from armada.__init__ import *
 from armada.utils.auth import is_active_user, is_emperor
@@ -5,7 +7,7 @@ from armada.utils.access_gate import enforce_access
 from armada.utils.channel_notifications import get_channel_notification, set_channel_notification
 from armada.utils.force_sub import check_force_sub, clear_force_sub_prompt, get_unjoined_channels, get_invite_links
 from armada.utils.stats_helper import get_global_stats, get_user_stats, get_total_bot_stats, get_channel_lifecycle_stats, get_group_lifecycle_stats
-from armada.database.pending_paused import update_last_ping_time, get_pending_users, can_ping_again
+from armada.database.pending_paused import update_last_ping_time, get_pending_users, can_ping_again, remove_pending_user
 from armada.database.channels import get_channel, increment_channel_accept_count
 from armada.database.active_users import increment_accept, get_user_notifications_enabled, set_user_notifications_enabled
 from armada.database.system import increment_total_accepted
@@ -110,7 +112,7 @@ def _help_command_detail_text(command: str) -> str | None:
         ),
         "dashboard": (
             "⌈ ⚡ /dashboard ⌋\n\n"
-            "**Manage your channels, add new channnels and syncc/recover disconnected ones."
+            "**Manage your channels, add new channels and sync/recover disconnected ones.**"
         ),
         "notifications": (
             "⌈ 🔔 /notifications ⌋\n\n"
@@ -366,10 +368,12 @@ async def _notify_owner_for_paused_ping(client, channel_id: int, target_user_id:
     except Exception:
         pass
 
+    safe_channel_name = html.escape(str(channel_name))
+    safe_user_label = html.escape(str(user_label))
     admin_text = (
         f"<b>⌈ ⚔️ ᴊᴏɪɴ ʀᴇǫᴜᴇsᴛ ᴘᴀɴᴇʟ ⌋</b>\n\n"
-        f"📡 <b>{channel_name}</b>\n"
-        f"👤 <a href=\"tg://user?id={target_user_id}\">{user_label}</a>"
+        f"📡 <b>{safe_channel_name}</b>\n"
+        f"👤 <a href=\"tg://user?id={target_user_id}\">{safe_user_label}</a>"
     )
 
     keyboard = InlineKeyboardMarkup(
@@ -390,7 +394,7 @@ async def _notify_owner_for_paused_ping(client, channel_id: int, target_user_id:
     # Send admin notification
     try:
         logger.warning("NOTIFY SENDING TO ADMIN=%s", owner_id)
-        await client.send_message(owner_id, admin_text, reply_markup=keyboard, disable_web_page_preview=True)
+        await client.send_message(owner_id, admin_text, reply_markup=keyboard, disable_web_page_preview=True, parse_mode=ParseMode.HTML)
         logger.info("NOTIFY SENT TO ADMIN=%s", owner_id)
     except Exception as exc:
         logger.error("[PAUSE_PING] user=%s channel=%s stage=send action=notify_owner owner=%s result=send_failed exception=%s", target_user_id, channel_id, owner_id, exc, exc_info=True)
@@ -447,7 +451,7 @@ async def verify_force_sub_callback(client, callback_query):
             client,
             user_id,
             "✅ **Access Granted**\n\n"
-            "🎉 Auto-accept its other features are now available.\n\n"
+            "🎉 Auto-accept and its other features are now available.\n\n"
             "⚠️ **Note:** You'll need to re-verify if you leave any of the required channels.\n\n"
         )
         
@@ -468,12 +472,12 @@ async def verify_force_sub_callback(client, callback_query):
     fail_buttons.append([InlineKeyboardButton("⌈ ✅ ɪ'ᴠᴇ ᴊᴏɪɴᴇᴅ — ᴠᴇʀɪғʏ ⌋", callback_data="verify_force_sub")])
     fail_markup = InlineKeyboardMarkup(fail_buttons)
     fail_text = (
-        f"<b>⌈ ⚔️ ᴊᴏɪɴ ʀᴇǫᴜᴇsᴛ ᴘᴀɴᴇʟ ⌋</b>\n\n"
+        "**⌈ ⚔️ ᴊᴏɪɴ ʀᴇǫᴜᴇsᴛ ᴘᴀɴᴇʟ ⌋**\n\n"
         f"⚠️ Join **{count}** required channel{'s' if count != 1 else ''} to continue.\n\n"
         "Join the remaining channels below, then tap Verify again."
     )
     try:
-        await callback_query.message.edit_text(fail_text, reply_markup=fail_markup)
+        await callback_query.message.edit_text(fail_text, reply_markup=fail_markup, parse_mode=ParseMode.MARKDOWN)
     except MessageNotModified:
         pass
     await callback_query.answer("⚠️ Join all required channels before verifying.", show_alert=True)
@@ -1077,13 +1081,15 @@ async def start_menu_callback(client, callback_query):
     if user:
         await update_last_active(int(user.id))
 
-    markup_keyboard = InlineKeyboardMarkup(
-        [
-			[InlineKeyboardButton("➕ Add Me To Channel", url="https://t.me/Auto_Accept_Join_Requestsss_Bot?startchannel=Cyberlegends_Network&admin=invite_users+promote_members+ban_users")],
-			[InlineKeyboardButton("➕ Add Me To Group", url="https://t.me/Auto_Accept_Join_Requestsss_Bot?startgroup=Cyberlegends_Network&admin=invite_users+promote_members+ban_users")],
-        ]
-    )
-    
+    bot_username = None
+    try:
+        me = await client.get_me()
+        bot_username = getattr(me, "username", None)
+    except Exception:
+        bot_username = None
+    from armada.plugins.start import _build_start_markup
+    markup_keyboard = _build_start_markup(bot_username)
+
     await _replace_help_message(callback_query, START_TEXT, reply_markup=markup_keyboard)
     await callback_query.answer()
 
@@ -1099,13 +1105,12 @@ async def paused_ping_user_callback(client, callback_query):
 
     data = getattr(callback_query, "data", "")
     try:
-        _, ch_str, _ = data.split(":")
+        _, ch_str, u_str = data.split(":")
         channel_id = int(ch_str)
+        target_user_id = int(u_str)
     except Exception:
         await callback_query.answer()
         return
-
-    target_user_id = int(getattr(callback_query.from_user, "id", 0))
 
     # only original requester may press their ping
     if int(user.id) != target_user_id:
@@ -1113,8 +1118,6 @@ async def paused_ping_user_callback(client, callback_query):
         return
 
     user_id = int(user.id)
-    print("RAW CALLBACK:", callback_query.data)
-    print("FINAL USER ID:", user_id)
 
     # PART 1: Toast — always, immediately, no show_alert
     await callback_query.answer("📨 Admin messaged")
@@ -1171,11 +1174,15 @@ async def paused_admin_accept_callback(client, callback_query):
         await callback_query.answer("Unauthorized", show_alert=True)
         return
 
-    # Attempt to approve the join request; ignore failures
+    # Attempt to approve the join request; do not fake success on failure.
+    approved = False
     try:
         await client.approve_chat_join_request(channel_id, target_user_id)
-    except Exception:
-        pass
+        approved = True
+    except Exception as exc:
+        logger.warning("[PAUSE_ADMIN_ACCEPT] channel=%s user=%s approve_failed: %s", channel_id, target_user_id, exc)
+        await callback_query.answer("⚠️ Failed to approve request. It may already be handled.", show_alert=True)
+        return
 
     # Notify user
     try:
@@ -1199,20 +1206,22 @@ async def paused_admin_accept_callback(client, callback_query):
     # Update admin message to show result and remove buttons
     try:
         target_user = await client.get_users(target_user_id)
-        tname = getattr(target_user, "first_name", str(target_user_id))
-        await callback_query.message.edit_text(f"<b>✅ Accepted</b> {tname}")
+        tname = html.escape(str(getattr(target_user, "first_name", str(target_user_id))))
+        await callback_query.message.edit_text(f"<b>✅ Accepted</b> {tname}", parse_mode=ParseMode.HTML)
     except Exception:
         pass
 
     # Update DB counters and pending list
-    try:
-        if owner_id:
-            await increment_accept(owner_id, channel_id)
-        channel_total = await increment_channel_accept_count(channel_id)
-        await increment_total_accepted()
-        await check_and_log_milestone(client, owner_id, channel_id, accepted_count=channel_total)
-    except Exception:
-        logger.warning("[PAUSE_ADMIN_ACCEPT] db_update_failed", exc_info=True)
+    if approved:
+        try:
+            await remove_pending_user(channel_id, target_user_id)
+            if owner_id:
+                await increment_accept(owner_id, channel_id)
+            channel_total = await increment_channel_accept_count(channel_id)
+            await increment_total_accepted()
+            await check_and_log_milestone(client, owner_id, channel_id, accepted_count=channel_total)
+        except Exception:
+            logger.warning("[PAUSE_ADMIN_ACCEPT] db_update_failed", exc_info=True)
 
     await callback_query.answer()
 
@@ -1248,7 +1257,7 @@ async def paused_admin_disable_callback(client, callback_query):
 
     # Update admin message to show result and remove buttons
     try:
-        await callback_query.message.edit_text("<b>🚫 Notifications disabled</b>")
+        await callback_query.message.edit_text("<b>🚫 Notifications disabled</b>", parse_mode=ParseMode.HTML)
     except Exception:
         pass
 

@@ -571,7 +571,7 @@ async def control_channel_callback(client, callback_query):
 			await _safe_update_message(
 				client,
 				callback_query.message,
-				f"⚠️ {channel_name} is lifecycle-degraded ({current}).\\nAutomation remains paused until access is restored.",
+				f"⚠️ {channel_name} is lifecycle-degraded ({current}).\nAutomation remains paused until access is restored.",
 				reply_markup=close_kb,
 			)
 			await callback_query.answer()
@@ -589,7 +589,7 @@ async def control_channel_callback(client, callback_query):
 		await _safe_update_message(
 			client,
 			callback_query.message,
-			f"**📢 {channel_name}\n\n``⏸ Channel Paused``\n\n**__New join requests will queued  until resumed.✅__**",
+			f"**📢 {channel_name}\n\n``⏸ Channel Paused``\n\n**__New join requests will be queued until resumed. ✅__**",
 			reply_markup=close_kb,
 		)
 		await callback_query.answer()
@@ -603,7 +603,7 @@ async def control_channel_callback(client, callback_query):
 			await _safe_update_message(
 				client,
 				callback_query.message,
-				f"⚠️ {channel_name} is lifecycle-degraded ({current}).\\nIt will auto-resume after reconciliation confirms admin access.",
+				f"⚠️ {channel_name} is lifecycle-degraded ({current}).\nIt will auto-resume after reconciliation confirms admin access.",
 				reply_markup=close_kb,
 			)
 			await callback_query.answer()

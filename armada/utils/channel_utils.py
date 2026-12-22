@@ -82,11 +82,17 @@ def _is_link_like_name(value) -> bool:
 	return False
 
 
+def _status_text(member) -> str:
+	raw = getattr(member, "status", None)
+	value = getattr(raw, "value", raw)
+	return str(value or "").lower()
+
+
 async def is_bot_admin(client, channel_id) -> bool:
 	try:
 		me = await client.get_me()
 		member = await client.get_chat_member(channel_id, me.id)
-		status = str(getattr(member, "status", "")).lower()
+		status = _status_text(member)
 		return status in {"administrator", "owner", "creator"}
 	except Exception as exc:
 		logger.warning("Failed to verify bot admin status in %s: %s", channel_id, exc)
@@ -264,7 +270,7 @@ async def resolve_channel(client, input_str: str) -> int:
 			raise ValueError("Channel not found")
 		me = await client.get_me()
 		member = await client.get_chat_member(chat_id, int(me.id))
-		status = str(getattr(member, "status", "")).lower()
+		status = _status_text(member)
 		if status in {"left", "kicked"}:
 			raise ValueError("Bot not in channel")
 		return chat_id

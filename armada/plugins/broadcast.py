@@ -372,16 +372,17 @@ async def _run_broadcast(
 			"broadcast_active": "⌈ 🧿 ᴀᴄᴛɪᴠᴇ ᴜsᴇʀs ⌋",
 		}.get(audience_type, audience_type)
 
-		try:
-			await status_message.edit_text(
-				f"⌈ 📣 ʙʀᴏᴀᴅᴄᴀsᴛ ᴄᴏᴍᴘʟᴇᴛᴇᴅ ⌋\n\n"
-				f"🎯 Audience: {label}\n"
-				f"👥 Total targeted: {result.get('success', 0) + result.get('failed', 0)}\n"
-				f"✅ Success: {result.get('success', 0)}\n"
-				f"❌ Failed: {result.get('failed', 0)}"
-			)
-		except Exception:
-			pass
+		if not (panel_msg and int(getattr(panel_msg, "id", 0) or 0) == int(getattr(status_message, "id", -1) or -1)):
+			try:
+				await status_message.edit_text(
+					f"⌈ 📣 ʙʀᴏᴀᴅᴄᴀsᴛ ᴄᴏᴍᴘʟᴇᴛᴇᴅ ⌋\n\n"
+					f"🎯 Audience: {label}\n"
+					f"👥 Total targeted: {result.get('success', 0) + result.get('failed', 0)}\n"
+					f"✅ Success: {result.get('success', 0)}\n"
+					f"❌ Failed: {result.get('failed', 0)}"
+				)
+			except Exception:
+				pass
 	finally:
 		# Determine final state and update runtime panel if present
 		try:
@@ -417,7 +418,6 @@ async def _run_broadcast(
 				f"📈 Total Processed: {sent + failed} / {total}\n\n"
 				f"⏱ Runtime: {runtime_str}"
 			)
-			final_keyboard = _runtime_keyboard(False)
 			# Replace runtime keyboard with a Close-only keyboard
 			from armada.__init__ import InlineKeyboardMarkup, InlineKeyboardButton
 			final_keyboard = InlineKeyboardMarkup([[InlineKeyboardButton(BTN_CLOSE, callback_data="broadcast_runtime:close")]])

@@ -560,6 +560,17 @@ async def bootstrap_moderation_runtime() -> None:
 
 async def shutdown_moderation_runtime() -> None:
 	global _WORKERS_READY
+	async with _TASK_LOCK:
+		active_tasks = list(_TASKS.values())
+		for task in active_tasks:
+			task.cancelled = True
+			task.paused = False
+			task.resume_event.set()
+		runners = [task.runner for task in active_tasks if task.runner and not task.runner.done()]
+	for runner in runners:
+		runner.cancel()
+	if runners:
+		await asyncio.gather(*runners, return_exceptions=True)
 	async with _WORKER_LOCK:
 		for worker in _WORKER_POOL:
 			try:
@@ -583,6 +594,33 @@ async def _get_next_worker() -> WorkerHandle | None:
 async def _mark_worker_unavailable(worker: WorkerHandle, seconds: int, reason: str) -> None:
 	worker.unavailable_until = time.time() + max(1, int(seconds))
 	logger.warning("[MTProto] worker=%s unavailable_until=%s reason=%s", worker.index, int(worker.unavailable_until), reason)
+
+
+def _is_per_user_approve_error(exc: Exception) -> bool:
+	"""Return True for request-scoped Telegram errors where the worker is healthy."""
+	message = str(exc or "").upper()
+	error_name = type(exc).__name__
+	if error_name in {
+		"UserAlreadyParticipant",
+		"InputUserDeactivated",
+		"UserIsBlocked",
+		"UserChannelsTooMuch",
+		"HideRequesterMissing",
+		"PeerIdInvalid",
+		"UserIdInvalid",
+		"UserPrivacyRestricted",
+	}:
+		return True
+	return any(
+		token in message
+		for token in (
+			"USER_ALREADY_PARTICIPANT",
+			"HIDE_REQUESTER_MISSING",
+			"INPUT_USER_DEACTIVATED",
+			"USER_CHANNELS_TOO_MUCH",
+			"USER_IS_BLOCKED",
+		)
+	)
 
 
 # Onboarding replay worker/queue removed from moderation runtime — moderation no longer starts or manages an onboarding worker here.
@@ -856,7 +894,10 @@ async def _approve_request_with_failover(bot_client, worker: WorkerHandle | None
 		except FloodWait as flood_wait:
 			await _mark_worker_unavailable(candidate, int(flood_wait.value), "approve_floodwait")
 			continue
-		except Exception:
+		except Exception as exc:
+			if _is_per_user_approve_error(exc):
+				logger.info("[MTProto] channel=%s user=%s worker=%s action=approve result=per_user_error err=%s", channel_id, user_id, candidate.index, exc)
+				return False, candidate, None
 			await _mark_worker_unavailable(candidate, 60, "approve_failed")
 			continue
 
@@ -936,10 +977,8 @@ async def _run_moderation_task(bot_client, task: ModerationTask) -> None:
 				if used_worker:
 					task.workers_used.add(int(used_worker.index))
 
-			if task.cancelled:
-				await _edit_task_message(task)
-				return
-
+			# Approve-all already executed on Telegram; always record counters and
+			# clear pending metadata even if cancel arrived mid-RPC.
 			approved_count = len(snapshot)
 			task.accepted = int(approved_count)
 			try:
@@ -956,6 +995,10 @@ async def _run_moderation_task(bot_client, task: ModerationTask) -> None:
 					await remove_pending_user(task.channel_id, int(item.user_id))
 			except Exception:
 				pass
+
+			if task.cancelled:
+				await _edit_task_message(task)
+				return
 
 			task.completed = True
 			await _edit_task_message(task, final=True)
@@ -974,6 +1017,15 @@ async def _run_moderation_task(bot_client, task: ModerationTask) -> None:
 				return
 		else:
 			selected_worker = await _get_next_worker()
+			if selected_worker is None:
+				retry_after = _worker_retry_seconds()
+				if retry_after is not None and retry_after > 0:
+					task.error_message = _rate_limit_error_text(retry_after)
+				else:
+					task.error_message = "⚠ Moderation worker is currently unavailable."
+				task.failed = 1
+				await _edit_task_message(task)
+				return
 
 		pending_users = list(accept_snapshot or [])
 		task.total = len(pending_users)
@@ -1054,13 +1106,19 @@ async def _run_moderation_task(bot_client, task: ModerationTask) -> None:
 			await _edit_task_message(task, final=True)
 	finally:
 		_MODERATION_WORKER_ACCESS_SOURCE.reset(token)
-		for worker in _WORKER_POOL:
-			try:
-				await _cleanup_worker_channel(bot_client, worker, task.channel_id)
-			except Exception:
-				pass
 		async with _TASK_LOCK:
 			_TASKS.pop(task.task_id, None)
+			shared_channel_active = any(
+				int(other.channel_id) == int(task.channel_id)
+				and not (other.completed or other.cancelled)
+				for other in _TASKS.values()
+			)
+		if not shared_channel_active:
+			for worker in _WORKER_POOL:
+				try:
+					await _cleanup_worker_channel(bot_client, worker, task.channel_id)
+				except Exception:
+					pass
 
 
 async def start_moderation_task(

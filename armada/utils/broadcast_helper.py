@@ -59,27 +59,28 @@ async def _send_broadcast_with_sender(client, users: Iterable[Any], sender, stat
 			if callable(progress_callback):
 				await progress_callback(success, failed)
 		except FloodWait as e:
-			wait_for = int(getattr(e, "value", 1) or 1)
-			# Sleep in 1s increments so stop/paused flags can be observed during FloodWait
+			wait_for = max(1, int(getattr(e, "value", 1) or 1))
+			# Sleep in 1s increments so stop/paused flags (dict or DB stop_checker)
+			# are observed during FloodWait without counting paused time against wait_for.
 			slept = 0
+			stopped_during_wait = False
 			while slept < wait_for:
-				# If state indicates stop, break out early
 				if isinstance(state, dict) and state.get("stop"):
+					stopped_during_wait = True
 					break
-				# If paused, wait until unpaused or stop; but still respect overall wait_for
+				if hasattr(state, "is_set") and state.is_set():
+					stopped_during_wait = True
+					break
+				if callable(stop_checker) and await stop_checker():
+					stopped_during_wait = True
+					break
 				if isinstance(state, dict) and state.get("paused"):
-					while isinstance(state, dict) and state.get("paused"):
-						if state.get("stop"):
-							break
-						await asyncio.sleep(1)
-						slept += 1
-						if slept >= wait_for:
-							break
-					if state.get("stop"):
-						break
-				# regular 1s sleep step
+					await asyncio.sleep(1)
+					continue
 				await asyncio.sleep(1)
 				slept += 1
+			if stopped_during_wait:
+				break
 			try:
 				await sender(user_id)
 				success += 1

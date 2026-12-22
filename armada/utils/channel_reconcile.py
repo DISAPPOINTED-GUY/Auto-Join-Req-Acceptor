@@ -263,6 +263,9 @@ async def transition_channel_to_phantom(
     unset_fields = {}
     if not phantom_confirmed:
         unset_fields["lifecycle.phantom_confirmed_at"] = ""
+    if previous_state != PHANTOM_STATE:
+        unset_fields["operational_restore_completed_at"] = ""
+        unset_fields["operational_restore_claim_at"] = ""
     # Persist moderation mode separately so it can be restored later. Prefer
     # an existing stored value (do not overwrite) otherwise derive from the
     # first owner entry's channel status if available.
@@ -278,7 +281,8 @@ async def transition_channel_to_phantom(
             derived_mode = "active"
         update_fields["moderation_mode"] = derived_mode
 
-    chat_type = str((channel_doc or {}).get("chat_type") or getattr(chat, "type", "") or "").strip()
+    raw_chat_type = getattr(chat, "type", "")
+    chat_type = str((channel_doc or {}).get("chat_type") or getattr(raw_chat_type, "value", raw_chat_type) or "").strip().lower()
     if chat_type:
         update_fields["chat_type"] = chat_type
 
@@ -531,6 +535,11 @@ async def _hard_cleanup_ghost_channel(channel_id: int, *, reason: str) -> None:
             {"$pull": {"channels": {"channel_id": channel_id}}},
             upsert=False,
         )
+        try:
+            from armada.database.active_users import remove_user_if_no_channels
+            await remove_user_if_no_channels(int(owner_id))
+        except Exception:
+            logger.warning("[GHOST] owner=%s action=remove_user_if_no_channels result=failed", owner_id, exc_info=True)
 
     try:
         await clear_pending_queue(channel_id)
@@ -590,11 +599,15 @@ async def _check_channel_operational_truth(client, channel_id: int, bot_user_id:
         probe_failures.append("invite_export_probe_failed")
     total_probes += 1
 
+    # History and get_chat probes only confirm channel reachability/existence —
+    # never admin rights (public channels succeed even after bot demotion).
+    channel_reachable = False
     try:
         history_cursor = client.get_chat_history(int(channel_id), limit=1)
         async for _ in history_cursor:
             break
-        return True, True, "history_probe_success"
+        channel_reachable = True
+        probe_failures.append("history_reachable_without_admin")
     except (ChannelPrivate, ChannelInvalid, PeerIdInvalid):
         total_unreachable_failures += 1
         probe_failures.append("history_probe_unreachable")
@@ -604,7 +617,8 @@ async def _check_channel_operational_truth(client, channel_id: int, bot_user_id:
 
     try:
         await client.get_chat(int(channel_id))
-        return True, True, "chat_probe_success"
+        channel_reachable = True
+        probe_failures.append("chat_reachable_without_admin")
     except (ChannelPrivate, ChannelInvalid, PeerIdInvalid):
         total_unreachable_failures += 1
         probe_failures.append("chat_probe_unreachable")
@@ -612,8 +626,8 @@ async def _check_channel_operational_truth(client, channel_id: int, bot_user_id:
         probe_failures.append("chat_probe_failed")
     total_probes += 1
 
-    channel_exists = total_unreachable_failures < total_probes
-    reason = probe_failures[-1] if probe_failures else "operational_check_failed"
+    channel_exists = channel_reachable or (total_unreachable_failures < total_probes)
+    reason = member_reason or (probe_failures[-1] if probe_failures else "operational_check_failed")
     return False, channel_exists, reason
 
 
@@ -699,7 +713,7 @@ async def reconcile_channel(client, channel_doc: dict) -> str:
         channel_doc = fresh_doc
     lifecycle = channel_doc.get("lifecycle") or {}
     state = str(lifecycle.get("state") or ACTIVE_STATE).lower()
-    if state == ACTIVE_STATE or lifecycle.get("operational_restore_completed_at"):
+    if state == ACTIVE_STATE:
         logger.info("[RECONCILE] channel=%s state=%s action=skip reason=current_truth_active", channel_id, state)
         return ACTIVE_STATE
 

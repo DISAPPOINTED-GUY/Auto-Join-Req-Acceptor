@@ -227,6 +227,9 @@ async def mark_operational_restore_complete(channel_id: int) -> None:
 				"operational_restore_completed_at": now,
 				"updated_at": now,
 			},
+			"$unset": {
+				"operational_restore_claim_at": "",
+			},
 		},
 		upsert=False,
 	)
@@ -262,6 +265,7 @@ async def has_stale_operational_restore_claim(channel_id: int) -> bool:
 	doc = await channels_collection.find_one(
 		{
 			"channel_id": int(channel_id),
+			"operational_restore_completed_at": {"$exists": False},
 			"operational_restore_claim_at": {"$exists": True, "$lt": stale_before},
 		},
 		{"_id": 0, "operational_restore_claim_at": 1},

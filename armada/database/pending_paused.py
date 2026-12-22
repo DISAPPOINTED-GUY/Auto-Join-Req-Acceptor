@@ -25,10 +25,10 @@ async def add_pending_user(channel_id: int, user_id: int):
 		{
 			"$set": {
 				"updated_at": now,
-				"channel_notifications": True,  # default enabled
 			},
 			"$setOnInsert": {
 				"channel_id": int(channel_id),
+				"channel_notifications": True,  # default enabled
 			},
 		},
 		upsert=True,
@@ -57,10 +57,34 @@ async def update_last_ping_time(channel_id: int, user_id: int) -> None:
 		{
 			"$set": {
 				"updated_at": now,
-				f"users.{user_id}.last_ping_at": now,
+			},
+			"$setOnInsert": {
+				"channel_id": int(channel_id),
+				"channel_notifications": True,
 			},
 		},
 		upsert=True,
+	)
+	await pending_paused_collection.update_one(
+		{"channel_id": int(channel_id), f"users.{user_id}": {"$exists": False}},
+		{
+			"$set": {
+				f"users.{user_id}": {
+					"user_id": int(user_id),
+					"created_at": now,
+				}
+			}
+		},
+		upsert=False,
+	)
+	await pending_paused_collection.update_one(
+		{"channel_id": int(channel_id)},
+		{
+			"$set": {
+				f"users.{user_id}.last_ping_at": now,
+			}
+		},
+		upsert=False,
 	)
 
 
@@ -158,7 +182,7 @@ async def remove_pending_user(channel_id: int, user_id: int):
 	if not doc.get("users"):
 		await pending_paused_collection.update_one(
 			{"channel_id": int(channel_id)},
-			{"$unset": {f"users.{user_id}": ""}},
+			{"$unset": {"users": ""}},
 		)
 
 

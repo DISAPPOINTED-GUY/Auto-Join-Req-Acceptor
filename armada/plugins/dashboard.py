@@ -1194,7 +1194,8 @@ def _channel_link_from_chat(chat) -> str:
 
 async def _prepare_synced_channel_item(client, user_id: int, channel_id: int) -> dict | None:
 	chat = await client.get_chat(int(channel_id))
-	chat_type = str(getattr(chat, "type", None) or "").lower() or None
+	raw_chat_type = getattr(chat, "type", None)
+	chat_type = str(getattr(raw_chat_type, "value", raw_chat_type) or "").lower() or None
 	channel_title = getattr(chat, "title", None)
 	channel_username = getattr(chat, "username", None)
 	channel_link = _channel_link_from_chat(chat)

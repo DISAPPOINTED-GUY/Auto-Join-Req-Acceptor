@@ -102,6 +102,12 @@ async def get_or_create_fsub_link(client, channel_id: int, user_id: int = None) 
 	return url
 
 
+def _status_text(member) -> str:
+	raw = getattr(member, "status", None)
+	value = getattr(raw, "value", raw)
+	return str(value or "").lower()
+
+
 async def get_unjoined_channels(client, user_id: int) -> list:
 	"""Return list of channel IDs from FORCE_SUB_CHANNELS that the user has NOT joined."""
 	if not FORCE_SUB_CHANNELS:
@@ -112,7 +118,7 @@ async def get_unjoined_channels(client, user_id: int) -> list:
 	fsub_join_req_collection = async_db['fsub_join_req']
 	fsub_pending_collection = async_db['fsub_pending']
 
-	valid_statuses = {"member", "administrator", "owner"}
+	valid_statuses = {"member", "administrator", "creator", "owner"}
 	unjoined = []
 	for channel in FORCE_SUB_CHANNELS:
 		try:
@@ -122,7 +128,7 @@ async def get_unjoined_channels(client, user_id: int) -> list:
 				is_member = False
 				try:
 					member = await client.get_chat_member(channel, int(user_id))
-					if member.status.value in valid_statuses:
+					if _status_text(member) in valid_statuses:
 						is_member = True
 				except UserNotParticipant:
 					pass
@@ -144,7 +150,7 @@ async def get_unjoined_channels(client, user_id: int) -> list:
 				# Public channel check
 				try:
 					member = await client.get_chat_member(channel, int(user_id))
-					if member.status.value not in valid_statuses:
+					if _status_text(member) not in valid_statuses:
 						unjoined.append(channel)
 				except UserNotParticipant:
 					unjoined.append(channel)
@@ -534,6 +540,7 @@ async def send_force_sub_prompt(client, update) -> bool:
 				message_id = getattr(target_message, "id", None)
 				if chat_id is not None and message_id is not None:
 					await _store_prompt_state(user_id, int(chat_id), int(message_id), text)
+				return True
 			except MessageNotModified:
 				target_message = message
 				chat = getattr(target_message, "chat", None)
@@ -541,7 +548,9 @@ async def send_force_sub_prompt(client, update) -> bool:
 				message_id = getattr(target_message, "id", None)
 				if chat_id is not None and message_id is not None:
 					await _store_prompt_state(user_id, int(chat_id), int(message_id), text)
-			return True
+				return True
+			except Exception as edit_exc:
+				logger.debug("Force-sub prompt edit_text failed for %s, falling back to send: %s", user_id, edit_exc)
 
 		if hasattr(update, "reply"):
 			sent = await update.reply(text, reply_markup=markup)

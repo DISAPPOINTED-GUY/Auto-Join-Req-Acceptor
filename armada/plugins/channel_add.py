@@ -33,6 +33,12 @@ def _status_text(member) -> str:
 	return str(value or "").lower()
 
 
+def _chat_type_text(chat) -> str:
+	raw = getattr(chat, "type", None)
+	value = getattr(raw, "value", raw)
+	return str(value or "").lower()
+
+
 async def _get_bot_user_id(client) -> int | None:
 	global _BOT_USER_ID
 	if _BOT_USER_ID:
@@ -75,7 +81,7 @@ async def channel_add_handler(client, update):
 		new_chat_member = getattr(update, "new_chat_member", None)
 		old_status = _status_text(old_chat_member)
 		new_status = _status_text(new_chat_member)
-		chat_type = str(getattr(chat, "type", "")).lower() or None
+		chat_type = _chat_type_text(chat) or None
 		logger.info(
 			"[CHANNEL_ADD_DEBUG] stage=update_received chat=%s old_status=%s new_status=%s",
 			getattr(chat, "id", None),
@@ -86,21 +92,24 @@ async def channel_add_handler(client, update):
 		if not chat or not from_user:
 			return
 
-		if str(getattr(chat, "type", "")).lower() not in {"channel", "supergroup"}:
+		if (chat_type or "") not in {"channel", "supergroup"}:
 			return
 
 		channel_id = int(chat.id)
 
-		# Ignore bot removal/demotion here.
-		# Dedicated cleanup (remove channel, decrement counters, owner notify) is
-		# handled centrally by lifecycle_watcher via my_chat_member updates.
+		# Only react to updates targeting the bot itself.
+		# Bot removal/demotion cleanup is handled centrally by lifecycle_watcher.
 		new_member_user = getattr(new_chat_member, "user", None)
 		bot_user_id = await _get_bot_user_id(client)
 		if (
-			bot_user_id
-			and new_member_user
-			and int(new_member_user.id) == bot_user_id
-			and old_status in {"administrator", "creator", "owner"}
+			not bot_user_id
+			or not new_member_user
+			or int(new_member_user.id) != bot_user_id
+		):
+			return
+
+		if (
+			old_status in {"administrator", "creator", "owner"}
 			and new_status not in {"administrator", "creator", "owner"}
 		):
 			return
@@ -127,7 +136,7 @@ async def channel_add_handler(client, update):
 
 		# Ignore non-admin actors for safety even though add actions usually require admin rights.
 		member = await client.get_chat_member(channel_id, owner_id)
-		member_status = str(getattr(member, "status", "")).lower()
+		member_status = _status_text(member)
 		if member_status not in {"administrator", "creator", "owner"}:
 			return
 

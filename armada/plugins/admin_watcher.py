@@ -14,6 +14,12 @@ def _status_text(member) -> str:
 	return str(value or "").lower()
 
 
+def _chat_type_text(chat) -> str:
+	raw = getattr(chat, "type", None)
+	value = getattr(raw, "value", raw)
+	return str(value or "").lower()
+
+
 async def _get_bot_user_id(client) -> int | None:
 	global _BOT_USER_ID
 	if _BOT_USER_ID:
@@ -36,7 +42,7 @@ async def admin_loss_watcher(client, update):
 		if not chat:
 			return
 
-		chat_type = str(getattr(chat, "type", "")).lower()
+		chat_type = _chat_type_text(chat)
 		if chat_type not in {"channel", "supergroup"}:
 			return
 

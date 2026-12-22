@@ -72,6 +72,14 @@ async def _claim_operational_notice(channel_id: int, notice_field: str) -> bool:
 	return result is not None
 
 
+async def _release_operational_notice(channel_id: int, notice_field: str) -> None:
+	await channels_collection.update_one(
+		{"channel_id": int(channel_id)},
+		{"$unset": {notice_field: ""}},
+		upsert=False,
+	)
+
+
 def _build_operational_notice_text(channel_name: str, *, restoration: bool) -> str:
 	channel_display_name = str(channel_name or "this channel/group").strip() or "this channel/group"
 	if restoration:
@@ -93,9 +101,13 @@ async def send_operational_onboarding_notice(client, channel_id: int, owner_id: 
 		return False
 	text = _build_operational_notice_text(channel_name, restoration=False)
 	try:
-		await safe_send_message(client, int(owner_id), text)
+		sent = await safe_send_message(client, int(owner_id), text)
+		if not sent:
+			await _release_operational_notice(int(channel_id), "onboarding_notice_sent_at")
+			return False
 		return True
 	except Exception:
+		await _release_operational_notice(int(channel_id), "onboarding_notice_sent_at")
 		return False
 
 
@@ -106,7 +118,11 @@ async def send_operational_restoration_notice(client, channel_id: int, owner_id:
 		return False
 	text = _build_operational_notice_text(channel_name, restoration=True)
 	try:
-		await safe_send_message(client, int(owner_id), text)
+		sent = await safe_send_message(client, int(owner_id), text)
+		if not sent:
+			await _release_operational_notice(int(channel_id), "restoration_notice_sent_at")
+			return False
 		return True
 	except Exception:
+		await _release_operational_notice(int(channel_id), "restoration_notice_sent_at")
 		return False

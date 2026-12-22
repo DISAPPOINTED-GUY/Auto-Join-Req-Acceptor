@@ -2,3 +2,4 @@ pyrogram
 TgCrypto
 PyMongo
 motor
+python-dotenv

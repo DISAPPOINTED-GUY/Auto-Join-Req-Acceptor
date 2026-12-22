@@ -12,12 +12,13 @@ from armada.utils.ui_labels import BTN_DASHBOARD
 
 
 
-def _build_start_markup():
+def _build_start_markup(bot_username: str | None = None):
+	username = (str(bot_username or "").strip().lstrip("@")) or "JoinRequestAcceptorBot"
 	return InlineKeyboardMarkup(
 		[
-            [InlineKeyboardButton("➕ Add Me To Channel", url="https://t.me/JoinRequestAcceptorBot?startchannel=Cyberlegends_Network&admin=invite_users+promote_members+ban_users")],
-            [InlineKeyboardButton(BTN_DASHBOARD, url="https://t.me/JoinRequestAcceptorBot?start=dashboard")],
-            [InlineKeyboardButton("➕ Add Me To Group", url="https://t.me/JoinRequestAcceptorBot?startgroup=Cyberlegends_Network&admin=invite_users+promote_members+ban_users")],
+            [InlineKeyboardButton("➕ Add Me To Channel", url=f"https://t.me/{username}?startchannel=Cyberlegends_Network&admin=invite_users+promote_members+ban_users")],
+            [InlineKeyboardButton(BTN_DASHBOARD, url=f"https://t.me/{username}?start=dashboard")],
+            [InlineKeyboardButton("➕ Add Me To Group", url=f"https://t.me/{username}?startgroup=Cyberlegends_Network&admin=invite_users+promote_members+ban_users")],
 		]
 	)
 
@@ -278,7 +279,16 @@ async def send_start_ui(client, chat_id: int | str, text: str | None = None, rep
         logger.warning("send_start_ui: skipped send to chat=%s — bot is not connected", chat_id)
         return False
     effective_text = text if text is not None else START_TEXT
-    effective_markup = reply_markup if reply_markup is not None else _build_start_markup()
+    if reply_markup is not None:
+        effective_markup = reply_markup
+    else:
+        bot_username = None
+        try:
+            me = await client.get_me()
+            bot_username = getattr(me, "username", None)
+        except Exception:
+            bot_username = None
+        effective_markup = _build_start_markup(bot_username)
     try:
         await send_image(client, chat_id, text=safe_caption(effective_text), reply_markup=effective_markup)
         return True

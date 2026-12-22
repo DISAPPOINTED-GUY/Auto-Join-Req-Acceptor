@@ -242,13 +242,15 @@ async def check_command_cooldown(user_id: int, command: str | None = None, data:
 				state["strike_level"] = 0
 				state["blocked_until"] = 0.0
 				state["last_violation_at"] = 0.0
+				state["last_decay_at"] = 0.0
 				return True, 0, False
 
-			# Strike decay after 6h of normal behavior.
-			if last_violation_at and now - last_violation_at >= _DECAY_STRIKE_SECONDS and strike_level > 0:
+			# Strike decay after 6h of normal behavior without pushing back the 24h reset.
+			last_decay_at = float(state.get("last_decay_at", 0.0) or last_violation_at)
+			if last_violation_at and now - last_decay_at >= _DECAY_STRIKE_SECONDS and strike_level > 0:
 				strike_level -= 1
 				state["strike_level"] = strike_level
-				state["last_violation_at"] = now
+				state["last_decay_at"] = now
 
 			# Active cooldown: suppress repeated escalation and repeated penalties.
 			if blocked_until > now:
@@ -271,6 +273,7 @@ async def check_command_cooldown(user_id: int, command: str | None = None, data:
 				state["strike_level"] = strike_level
 				state["blocked_until"] = now + duration
 				state["last_violation_at"] = now
+				state["last_decay_at"] = now
 				timestamps.clear()
 				logger.info(
 					"[COOLDOWN] user=%s action=triggered strike=%s duration=%ss threshold=%s window=%ss",
